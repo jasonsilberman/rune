@@ -492,7 +492,8 @@ impl SplitView {
             }
             if let Some(header) = self.side_header {
                 let header = header.padding(12.0).build(k);
-                p.content = card(k, "side-pane", Some(header), p.content, true).w_full().h_full().ml(frame).mr(frame).mb(frame);
+                let side = card(k, "side-pane", Some(header), p.content, true).grow(1.0).min_w(0.0);
+                p.content = row().key("side-pane-frame").w_full().h_full().pl(frame).pr(frame).pb(frame).child(side);
             }
             let content = Contents { pad: [0.0; 2], slide: false, peek: None, band: None, hold: None };
             below = below.child(dock(&d, "inspector-pane", p, false, content));
