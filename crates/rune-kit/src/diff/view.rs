@@ -7,7 +7,7 @@ use std::borrow::Cow;
 use std::ops::Range;
 use std::rc::Rc;
 
-use rune::{Drag, El, GrowthSpec, Icon, ScrollSpec, Tx, col, memo, row};
+use rune::{Cursor, Drag, El, GrowthSpec, Icon, ScrollSpec, Tx, col, memo, row};
 
 use super::model::{LineKind, Side};
 use super::state::{Annotation, DiffMode, DiffState, Expand, HEADER_H, LineRange, LineRef, Row};
@@ -15,12 +15,14 @@ use crate::{Kit, ScrollBar, ScrollBarStyle};
 
 mod actions;
 mod chrome;
+mod inline;
 mod labels;
 mod line_info;
 mod look;
 mod rows;
 mod spans;
 
+pub use inline::{INLINE_ROWS, InlineDiff};
 pub use labels::DiffLabel;
 pub use line_info::FoldRow;
 pub(crate) use spans::expand_tabs;
@@ -51,6 +53,7 @@ type VisibleFileFn<S> = Rc<dyn Fn(&mut S, usize)>;
 type FileToggleFn<S> = Rc<dyn Fn(&mut S, usize, bool, &mut Tx)>;
 
 trait DiffBind {
+    fn expands(&self) -> bool;
     fn has_comment(&self) -> bool;
     fn can_comment(&self, f: usize, at: LineRef) -> bool;
     fn has_annotation(&self) -> bool;
@@ -80,6 +83,7 @@ struct DiffHandlers<S> {
 }
 
 impl<S: 'static> DiffBind for DiffHandlers<S> {
+    fn expands(&self) -> bool { true }
     fn has_comment(&self) -> bool { self.on_comment.is_some() }
     fn can_comment(&self, f: usize, at: LineRef) -> bool {
         self.on_comment.is_some() && self.comment_filter.as_ref().is_none_or(|allow| allow(f, at))
@@ -116,7 +120,7 @@ impl<S: 'static> DiffBind for DiffHandlers<S> {
 
     fn bind_number_drag(&self, el: El, drag: GutterDrag) -> El {
         let (get, on_select) = (self.get_mut.clone(), self.on_select.clone());
-        el.on_drag(move |s: &mut S, d: &mut Drag, tx| {
+        el.cursor(Cursor::Pointer).on_drag(move |s: &mut S, d: &mut Drag, tx| {
             if let Some(sel) = number_drag(get(s), d, tx, drag)
                 && let Some(cb) = &on_select
             {
@@ -209,6 +213,8 @@ pub struct DiffView<S> {
     look: look::LookSpec,
     labels: Option<labels::LabelsFn>,
     scroll_bar: DiffScrollBar,
+    first: [u32; 2],
+    totals: bool,
     handlers: DiffHandlers<S>,
 }
 
@@ -221,6 +227,8 @@ impl<S: 'static> DiffView<S> {
             look: look::LookSpec::default(),
             labels: None,
             scroll_bar: DiffScrollBar::None,
+            first: [1, 1],
+            totals: true,
             handlers: DiffHandlers {
                 get: Rc::new(get),
                 get_mut: Rc::new(get_mut),
@@ -278,6 +286,14 @@ impl<S: 'static> DiffView<S> {
         self.labels = Some(Rc::new(f));
         self
     }
+
+    /// Number the old side's lines from `old` and the new side's from `new` (both 1 by
+    /// default), for a diff of two excerpts of a file: line numbers and hunk headers show
+    /// where in the file each line is.
+    pub fn first_lines(mut self, old: u32, new: u32) -> Self { self.first = [old.max(1), new.max(1)]; self }
+
+    /// Show each file's added and removed line counts in its header (on by default).
+    pub fn totals(mut self, on: bool) -> Self { self.totals = on; self }
 
     /// Build each [`Annotation`] under its line. Rows holding annotations are built every
     /// commit, so a widget can read app state (a composer's text) freely.
@@ -434,12 +450,17 @@ impl<S: 'static> DiffView<S> {
             DiffScrollBar::Styled(style) => Some(style),
         };
         let view = Rc::new(View {
-            look: Look::new(k, self.look),
+            look: Look::new(k, k.c.bg_base, self.look),
             fold_row: self.fold_row,
             trailing_space_on_double_click: self.trailing_space_on_double_click,
             labels: self.labels,
             labels_version,
             scroll_bar,
+            numbers: true,
+            first: self.first,
+            headers: true,
+            totals: self.totals,
+            marks: Vec::new(),
             bind: Box::new(self.handlers),
         });
         view.build_root(st, self.key, s)
@@ -482,6 +503,11 @@ struct View {
     labels: Option<labels::LabelsFn>,
     labels_version: u64,
     scroll_bar: Option<ScrollBarStyle>,
+    numbers: bool,
+    first: [u32; 2],
+    headers: bool,
+    totals: bool,
+    marks: Vec<std::ops::RangeInclusive<u32>>,
     bind: Box<dyn DiffBind>,
 }
 
@@ -586,7 +612,7 @@ impl View {
                 if line_w <= 0.0 {
                     return 0.0;
                 }
-                BAR + 2.0 * l.number_w(st.digits(f)) + line_w + CODE_PAD.0 + CODE_PAD.1
+                self.gutter_w(st, f) + line_w + CODE_PAD.0 + CODE_PAD.1
             })
             .fold(0.0f32, f32::max)
     }

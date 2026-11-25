@@ -189,6 +189,7 @@ type FrameWire = Rc<dyn Fn(El, &DiagramFrame<'_>) -> El>;
 type CodeFrameFn = Rc<dyn Fn(El, &CodeFrame<'_>) -> El>;
 type DiffFrameFn = Rc<dyn Fn(El, &DiffFrame<'_>) -> El>;
 type CodeWrapFn = Rc<dyn Fn(usize, &str) -> bool>;
+type DiffBlockFn = Rc<dyn Fn(&DiffBlock<'_>) -> El>;
 pub(super) struct CodeWire {
     pub(super) frame: Option<CodeFrameFn>,
     pub(super) frame_key: Option<u64>,
@@ -268,6 +269,13 @@ pub struct DiffFrame<'a> {
     pub open: bool,
 }
 
+/// A ```` ```diff ```` fence [`Markdown::diff_block`] draws.
+#[non_exhaustive]
+pub struct DiffBlock<'a> {
+    /// The fence's lines: a patch, hunks under `@@` headers, or lines marked `+`, `-` and ` `.
+    pub source: &'a str,
+}
+
 /// A diagram [`Markdown::diagram_frame`] is wrapping.
 #[cfg(feature = "mermaid")]
 #[non_exhaustive]
@@ -319,6 +327,7 @@ pub struct Markdown {
     diff_frame: Option<DiffFrameFn>,
     code_wrap: Option<CodeWrapFn>,
     code_wrap_key: Option<u64>,
+    diff_block: Option<DiffBlockFn>,
     quote_frame: Option<QuoteWire>,
     link_favicon: Option<link_icon::FaviconWire>,
     emoji: Option<emoji::EmojiWire>,
@@ -343,7 +352,7 @@ impl Markdown {
             diagram_frame: None,
             #[cfg(feature = "mermaid")]
             diagram_frame_key: None,
-            code_frame: None, code_frame_key: None, diff_frame: None, code_wrap: None, code_wrap_key: None, quote_frame: None, link_favicon: None, emoji: None, images: None, on_image: None, missing_image: MissingImage::Glyph, trailing_last_line: None, justify: false, reveal_lines: None }
+            code_frame: None, code_frame_key: None, diff_frame: None, code_wrap: None, code_wrap_key: None, diff_block: None, quote_frame: None, link_favicon: None, emoji: None, images: None, on_image: None, missing_image: MissingImage::Glyph, trailing_last_line: None, justify: false, reveal_lines: None }
     }
     /// Highlight UTF-8 byte ranges of the Markdown source string (see [`find`]).
     ///
@@ -601,6 +610,18 @@ impl Markdown {
         self
     }
 
+    /// Draws `f(block)` in place of each ```` ```diff ```` fence instead of its tinted lines, so
+    /// an app can draw it as a diff view ([`crate::diff::InlineDiff`] over
+    /// [`crate::diff::parse_fragment`]) with its own controls.
+    ///
+    /// ```ignore
+    /// Markdown::new(src).diff_block(|d| InlineDiff::new(&DiffState::new(diff::parse_fragment(d.source))).build(&kit))
+    /// ```
+    pub fn diff_block(mut self, f: impl Fn(&DiffBlock<'_>) -> El + 'static) -> Self {
+        self.diff_block = Some(Rc::new(f));
+        self
+    }
+
     /// Draws `f(quote, frame)` in place of each block quote, so an app can put its own controls
     /// on it (a button that copies the whole quote). Quotes inside a quote come here too.
     ///
@@ -696,6 +717,7 @@ impl Markdown {
             && self.code_frame.is_none()
             && self.diff_frame.is_none()
             && self.code_wrap.is_none()
+            && self.diff_block.is_none()
             && self.quote_frame.is_none()
             && self.link_favicon.is_none()
             && self.emoji.is_none()

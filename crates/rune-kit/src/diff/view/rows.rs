@@ -8,10 +8,15 @@ use super::*;
 impl View {
     pub(super) fn unified(&self, st: &DiffState, i: usize, f: usize, c: Cell<'_>) -> El {
         let l = &self.look;
-        let selected = st.row_selected(i, None);
+        let cited = c.new.is_some_and(|n| self.marked(n));
+        let selected = st.row_selected(i, None) || cited;
         let tints = l.tints(c.kind);
-        let fill = if selected { l.selected } else { tints.map_or(l.bg, |t| t.line) };
-        let digits = st.digits(f);
+        let fill = match (st.row_selected(i, None), cited, tints) {
+            (true, _, _) | (false, true, None) => l.selected,
+            (false, _, Some(t)) => t.line,
+            (false, false, None) => l.bg,
+        };
+        let digits = self.digits(st, f);
         let copy = match c.kind {
             LineKind::Context => true,
             LineKind::Added => st.copy_side() == Side::New,
@@ -25,9 +30,12 @@ impl View {
             .self_stretch()
             .items_stretch()
             .fill(l.gutter_fill(c.kind, selected))
-            .child(self.bar(c.kind))
-            .child(self.number(st, i, f, c.old, Side::Old, c.kind, selected, digits).key("no"))
-            .child(self.number(st, i, f, c.new, Side::New, c.kind, selected, digits).key("nn"));
+            .child(self.bar(c.kind));
+        if self.numbers {
+            gutter = gutter
+                .child(self.number(st, i, f, c.old, Side::Old, c.kind, selected, digits).key("no"))
+                .child(self.number(st, i, f, c.new, Side::New, c.kind, selected, digits).key("nn"));
+        }
         if let Some(at) = self.unified_comment_target(f, c) {
             gutter = gutter.child(self.plus(f, at).absolute(BAR + 2.0 * l.number_w(digits) - 10.0, l.plus_y()));
         }
@@ -50,7 +58,7 @@ impl View {
     }
 
     pub(super) fn split<'a>(&self, st: &'a DiffState, i: usize, f: usize, old: Option<Cell<'a>>, new: Option<Cell<'a>>) -> El {
-        let digits = st.digits(f);
+        let digits = self.digits(st, f);
         let single = st.single_column(f);
         let half = |side: Side, c: Option<Cell<'a>>| -> El {
             let l = &self.look;
@@ -75,9 +83,11 @@ impl View {
             h = l.apply_hover_motion(h.fill(fill).hover(l.hover).hover_group())
                 .role("listitem")
                 .label(self.label(DiffLabel::Line { kind: cell.kind, number, text: cell.text }))
-                .child(self.bar(kind))
-                .child(self.number(st, i, f, n, side, kind, selected, digits).key("n"))
-                .child(self.code(st, f, &cell, copy, side, &st.keys[i]).key("code"));
+                .child(self.bar(kind));
+            if self.numbers {
+                h = h.child(self.number(st, i, f, n, side, kind, selected, digits).key("n"));
+            }
+            h = h.child(self.code(st, f, &cell, copy, side, &st.keys[i]).key("code"));
             if let Some(at) = n.map(|n| LineRef::new(side, n)).filter(|&at| self.bind.can_comment(f, at)) {
                 h = h.child(self.plus(f, at).absolute(BAR + l.number_w(digits) - 10.0, l.plus_y()));
             }
@@ -118,14 +128,14 @@ impl View {
         }
         if let Some(n) = n {
             let color = if selected { l.text } else { l.tints(kind).map_or(l.faint, |t| t.number) };
-            c = c.child(text(n.to_string()).font(l.font).color(color));
+            c = c.child(text(self.shown(side, n).to_string()).font(l.font).color(color));
         }
         let at = n.map(|n| LineRef::new(side, n)).or_else(|| {
             let other = if side == Side::Old { Side::New } else { Side::Old };
             unified.then(|| st.row_line(st.rows[i], other).map(|n| LineRef::new(other, n))).flatten()
         });
         let Some(at) = at else { return c };
-        self.bind.bind_number_drag(c.cursor(Cursor::Pointer), GutterDrag { file: f, at, side, unified, row_at: i as u32 })
+        self.bind.bind_number_drag(c, GutterDrag { file: f, at, side, unified, row_at: i as u32 })
     }
 
     /// The "+" that appears by the numbers of the hovered line.
@@ -190,8 +200,39 @@ impl View {
         code
     }
 
+    /// Line `n` of `side` as numbered from [`DiffView::first_lines`].
+    fn shown(&self, side: Side, n: u32) -> u32 {
+        n.saturating_add(self.first[side as usize] - 1)
+    }
+
+    /// Whether new-side line `n` is one [`InlineDiff::marked`] marks.
+    fn marked(&self, n: u32) -> bool {
+        let shown = self.shown(Side::New, n);
+        self.marks.iter().any(|lines| lines.contains(&shown))
+    }
+
+    /// The digits file `f`'s numbers take as shown.
+    fn digits(&self, st: &DiffState, f: usize) -> u32 {
+        let last = st.files()[f].last_line().saturating_add(self.first[0].max(self.first[1]) - 1);
+        st.digits(f).max(last.max(1).ilog10() + 1)
+    }
+
+    /// Hunk `h`'s header with its numbers as shown.
+    pub(super) fn header(&self, h: &crate::diff::model::Hunk) -> String {
+        let range = |side: Side, start: u32, count: u32| {
+            let start = if start == 0 { start } else { self.shown(side, start) };
+            if count == 1 { format!("{start}") } else { format!("{start},{count}") }
+        };
+        let mut out = format!("@@ -{} +{} @@", range(Side::Old, h.old_start, h.old_count), range(Side::New, h.new_start, h.new_count));
+        if !h.section.is_empty() {
+            out.push(' ');
+            out.push_str(&h.section);
+        }
+        out
+    }
+
     pub(super) fn gutter_w(&self, st: &DiffState, f: usize) -> f32 {
-        let n = self.look.number_w(st.digits(f));
+        let n = if self.numbers { self.look.number_w(self.digits(st, f)) } else { 0.0 };
         BAR + if st.mode() == DiffMode::Unified { 2.0 * n } else { n }
     }
 }

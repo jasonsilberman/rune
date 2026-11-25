@@ -355,7 +355,7 @@ fn compute_base(r: &Renderer<'_>) -> (u64, u64) {
         diagram_frame: _,
         #[cfg(feature = "mermaid")]
         diagram_frame_key: _,
-        code_frame: _, code_frame_key: _, diff_frame: _, code_wrap: _, code_wrap_key: _,
+        code_frame: _, code_frame_key: _, diff_frame: _, code_wrap: _, code_wrap_key: _, diff_block: _,
         quote_frame: _, link_favicon: _, emoji: _, images: _, on_image: _, missing_image,
         trailing_last_line: _, justify, reveal_lines,
     } = *cfg;
@@ -463,7 +463,7 @@ impl Renderer<'_> {
         }
         if flags & HAS_IMAGE != 0 && (self.images.is_some() || self.on_image.is_some()) { return false; }
         if flags & HAS_QUOTE != 0 && self.quote_frame.is_some() { return false; }
-        if flags & HAS_DIFF != 0 && self.diff_frame.is_some() { return false; }
+        if flags & HAS_DIFF != 0 && (self.diff_frame.is_some() || self.diff_block.is_some()) { return false; }
         if flags & HAS_OPEN_TABLE != 0 && self.streaming { return false; }
         true
     }

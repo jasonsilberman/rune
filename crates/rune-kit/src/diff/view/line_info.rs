@@ -55,7 +55,7 @@ impl View {
         // Pierre's words, which OpenCode Desktop shows untranslated by default.
         let count = self.label(DiffLabel::UnmodifiedLines(hidden));
         let mut inner = row().key("inner").h(GAP_H).min_w(0.0);
-        if hidden > 0 && file.expandable() {
+        if hidden > 0 && file.expandable() && self.bind.expands() {
             let steps: Vec<(Expand, &'static Icon, String)> = match (first, last) {
                 (true, _) => vec![(Expand::Up, &LINE_INFO_DOWN, self.label(DiffLabel::ShowMoreLinesAbove(hidden.min(EXPAND_STEP))))],
                 (_, true) => vec![(Expand::Down, &LINE_INFO_UP, self.label(DiffLabel::ShowMoreLinesBelow(hidden.min(EXPAND_STEP))))],

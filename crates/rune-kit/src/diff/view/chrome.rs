@@ -33,7 +33,7 @@ impl View {
         let file = &st.files()[f];
         let hidden = st.hidden(f, gap).unwrap_or(0);
         let last = gap == file.hunks.len();
-        let expandable = file.expandable();
+        let expandable = file.expandable() && self.bind.expands();
         let mut buttons = Vec::new();
         if expandable {
             let mut add = |how: Expand, glyph: &'static Icon, label: String| {
@@ -78,7 +78,7 @@ impl View {
             };
             inner = inner.child(count);
         }
-        let header = file.hunks.get(gap).map(|h| h.header());
+        let header = file.hunks.get(gap).filter(|_| self.headers).map(|h| self.header(h));
         if let Some(header) = &header {
             inner = inner.child(text(header.clone()).font(l.small).color(l.faint).single_line().key("header"));
         }
@@ -159,10 +159,10 @@ impl View {
                 inner = inner.child(text(format!("{a} → {b}")).font(l.small).color(l.faint).key("mode"));
             }
             inner = inner.child(row().key("space").grow(1.0).a11y_hidden());
-            if adds > 0 {
+            if adds > 0 && self.totals {
                 inner = inner.child(text(format!("+{adds}")).font(l.small).color(l.add.count).key("adds"));
             }
-            if dels > 0 {
+            if dels > 0 && self.totals {
                 inner = inner.child(text(format!("−{dels}")).font(l.small).color(l.del.count).key("dels"));
             }
             if let Some(actions) = self.bind.header_action(s, f) {
@@ -171,11 +171,10 @@ impl View {
             inner
         };
         let renamed_from = (file.status == FileStatus::Renamed).then_some(old).flatten();
-        let label = self.label(DiffLabel::FileSummary {
-            path: file.path(),
-            renamed_from,
-            additions: adds,
-            deletions: dels,
+        let label = self.label(if self.totals {
+            DiffLabel::FileSummary { path: file.path(), renamed_from, additions: adds, deletions: dels }
+        } else {
+            DiffLabel::FilePath { path: file.path(), renamed_from }
         });
         let line = |key: &'static str, c: Color| col().key(key).w_full().h(1.0).fill(c).a11y_hidden();
         let mut h = col().w_full().h(HEADER_H).fill(l.header_bg).role("heading").label(label);

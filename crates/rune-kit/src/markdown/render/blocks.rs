@@ -699,6 +699,9 @@ impl Renderer<'_> {
             Block::Diff(src) => {
                 let n = self.next_diff.get();
                 self.next_diff.set(n + 1);
+                if let Some(f) = &self.diff_block {
+                    return f(&DiffBlock { source: src });
+                }
                 let open = matches!(map, BlockMap::Diff { open: true, .. });
                 match &self.diff_frame {
                     Some(f) => {
