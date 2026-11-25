@@ -1030,6 +1030,7 @@ impl RuntimeCore {
                     self.paint.text_quads.insert(node, piece_index, layout_id, d);
                 }
             }
+            push_presence_carets(&mut self.instances, n, r, (sc, s), (o, srgb), clip, fade);
             let caret_color = if caret.is_some() || !extra_carets.is_empty() {
                 let c = match &n.input {
                     Some(inp) => if inp.caret_inked { inp.caret } else { color },

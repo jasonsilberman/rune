@@ -132,6 +132,7 @@ impl TextEdit {
                             self.multi_insert(&s, kind);
                         } else {
                             self.replace(self.range(), &s, kind);
+                            if &*s == " " { self.expand_markdown_shortcut(); }
                         }
                     }
                 }
@@ -190,6 +191,17 @@ impl TextEdit {
                                     self.insert_newline(Block::Quote, false);
                                 }
                             }
+                            Block::Check(_) => {
+                                if a == b && line_range.is_empty() {
+                                    self.set_block(Block::Paragraph);
+                                } else {
+                                    self.insert_newline(Block::Check(false), false);
+                                }
+                            }
+                            Block::Heading(_) => {
+                                let next = if b >= line_range.end { Block::Paragraph } else { blk };
+                                self.insert_newline(next, false);
+                            }
                             Block::Paragraph => {
                                 out.submit = true;
                             }
@@ -236,6 +248,9 @@ impl TextEdit {
                                 } else {
                                     self.set_block(Block::Paragraph);
                                 }
+                            }
+                            Block::Heading(_) | Block::Check(_) => {
+                                self.set_block(Block::Paragraph);
                             }
                             Block::Quote | Block::Code => {
                                 if a == 0 || line_range.is_empty() {
