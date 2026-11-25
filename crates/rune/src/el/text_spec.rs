@@ -288,6 +288,7 @@ impl TextSpec {
             spans: &self.spans,
             blocks: &self.cold.blocks,
             look: self.cold.block_look,
+            soft_breaks: &self.cold.soft_breaks,
             pills: &self.cold.pills,
             span_boxes: &self.cold.span_boxes,
             inline_boxes: &self.cold.inline_boxes,

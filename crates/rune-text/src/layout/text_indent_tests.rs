@@ -17,6 +17,7 @@ fn spec<'a>(content: &'a str, text_indent: f32, dir: TextDir, pretty: bool, by_p
         spans: &[],
         blocks: &[],
         look: None,
+        soft_breaks: &[],
         pills: &[],
         span_boxes: &[],
         inline_boxes: &[],
