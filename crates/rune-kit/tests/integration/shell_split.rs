@@ -123,11 +123,19 @@ fn default_split_view_keeps_rounded_card_inset_and_full_border() {
     assert_eq!(pane.radius, k.radius.lg, "default main pane stays rounded");
     assert_eq!(pane.rect, [8.0, 48.0, 984.0, 544.0], "default main pane keeps 8pt frame inset");
 
-    let (bw, uv, radii, border) = main_pane_instance(&rt, &k);
-    assert_eq!(bw, 1.0, "default main pane draws a 1pt border");
-    assert_eq!(uv, [0.0; 4], "uniform 4-sided border has zero per-side uv override");
+    let (bw, _, radii, _) = main_pane_instance(&rt, &k);
+    assert_eq!(bw, 0.0, "the rounded card's fill leaves its ring to the overlay above its content");
     assert_eq!(radii, [k.radius.lg; 4], "all four corners use k.radius.lg");
-    assert_eq!(border, premul(rt.srgb_blend(), k.c.border_muted));
+    let ring = find(&rt, "pane-ring");
+    assert_eq!(ring.rect, pane.rect, "the ring covers the whole card");
+    let border = premul(rt.srgb_blend(), k.c.border_muted);
+    let inst = rt
+        .instances
+        .iter()
+        .find(|i| i.border == border && i.params[0] > 0.0 && (0..4).all(|idx| (i.rect[idx] - pane.rect[idx]).abs() < 0.5))
+        .unwrap_or_else(|| panic!("no painted ring for main-pane at {:?}", pane.rect));
+    assert_eq!(inst.params[0], 1.0, "default main pane draws a 1pt ring");
+    assert_eq!(inst.radii, [k.radius.lg; 4], "the ring's corners follow the card's");
 
     let probe = find(&rt, "probe");
     assert!(probe.visible[0] >= pane.rect[0] - 0.01, "default rounded card clips children at its edge");

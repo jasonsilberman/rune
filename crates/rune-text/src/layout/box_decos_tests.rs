@@ -22,6 +22,7 @@ fn layout_with_boxes(
         content,
         spans: &[],
         blocks: &[],
+        look: None,
         pills: &[],
         span_boxes,
         inline_boxes: &[],

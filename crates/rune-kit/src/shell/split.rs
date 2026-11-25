@@ -168,6 +168,7 @@ pub struct SplitView {
     main: El,
     sidebar: Option<Pane>,
     inspector: Option<Pane>,
+    side_header: Option<Toolbar>,
     toolbar: Option<Toolbar>,
     inset: f32,
     show_toggle: bool,
@@ -191,6 +192,7 @@ impl SplitView {
             main,
             sidebar: None,
             inspector: None,
+            side_header: None,
             toolbar: None,
             inset: 0.0,
             show_toggle: true,
@@ -217,6 +219,17 @@ impl SplitView {
     /// The trailing pane, resized from its leading edge.
     pub fn inspector<S: 'static>(mut self, state: &PaneState, access: impl for<'a> Fn(&'a mut S) -> &'a mut PaneState + 'static, content: El) -> Self {
         self.inspector = Some(pane(*state, Rc::new(access), content, -1.0, false));
+        self
+    }
+    /// A second card beside the main one, as an editor's split shows a second document: the same
+    /// fill, corner radius and ring, its own `header` (a [`Toolbar`] 48 points tall, as the main
+    /// card's) over `body`, and [`Self::frame_inset`] points of window between the two cards,
+    /// which is also the grip that resizes it. `state`'s width covers the card and the gap and
+    /// margin around it. It opens and closes on the panes' spring. It takes the inspector's slot:
+    /// a view has one or the other.
+    pub fn side_pane<S: 'static>(mut self, state: &PaneState, access: impl for<'a> Fn(&'a mut S) -> &'a mut PaneState + 'static, header: Toolbar, body: El) -> Self {
+        self.inspector = Some(pane(*state, Rc::new(access), body, -1.0, false));
+        self.side_header = Some(header);
         self
     }
     /// The band above the main pane (and the inspector). Without one the band is empty and
@@ -453,19 +466,14 @@ impl SplitView {
             .build(k)
             .motion(spring);
         let (toolbar, above) = if self.in_panel { (Some(toolbar), None) } else { (None, Some(toolbar)) };
-        let mut card = col()
-            .key("main-pane")
+        let mut main_card = card(k, "main-pane", toolbar, self.main, !self.flat)
             .role("main")
             .grow(1.0)
             .min_w(0.0)
-            .min_h(0.0)
             .ml(if sidebar_open { 0.0 } else { frame })
             .mr(if inspector_open { 0.0 } else { frame })
             .mb(frame)
-            .fill(c.bg_base)
-            .motion(spring)
-            .children(toolbar)
-            .child(self.main.grow(1.0).min_h(0.0));
+            .motion(spring);
         if self.flat {
             let sides = [
                 if !self.in_panel && has_toolbar { 1.0 } else { 0.0 },
@@ -474,15 +482,17 @@ impl SplitView {
                 if sidebar_open { 1.0 } else { 0.0 },
             ];
             if sides.iter().any(|&w| w > 0.0) {
-                card = card.border_sides(sides, c.border_muted);
+                main_card = main_card.border_sides(sides, c.border_muted);
             }
-        } else {
-            card = card.radius(k.radius.lg).border(1.0, c.border_muted).clip_rounded(k.radius.lg);
         }
-        let mut below = row().key("main-row").w_full().grow(1.0).min_h(0.0).motion(spring).child(card);
+        let mut below = row().key("main-row").w_full().grow(1.0).min_h(0.0).motion(spring).child(main_card);
         if let Some(mut p) = self.inspector {
             if let Some(c) = p.clear.take() {
                 clears.push(c);
+            }
+            if let Some(header) = self.side_header {
+                let header = header.padding(12.0).build(k);
+                p.content = card(k, "side-pane", Some(header), p.content, true).w_full().h_full().ml(frame).mr(frame).mb(frame);
             }
             let content = Contents { pad: [0.0; 2], slide: false, peek: None, band: None, hold: None };
             below = below.child(dock(&d, "inspector-pane", p, false, content));
@@ -505,6 +515,24 @@ impl SplitView {
 }
 
 type PaneAccess<S> = Rc<dyn for<'a> Fn(&'a mut S) -> &'a mut PaneState>;
+
+/// A pane's card: the window's content surface, `header` over `body`. A `rounded` card has
+/// rounded corners and its ring drawn over both, so content that fills itself never covers the
+/// card's edge.
+fn card(k: &Kit, key: &str, header: Option<El>, body: El, rounded: bool) -> El {
+    let card = col().key(key).min_h(0.0).fill(k.c.bg_base).children(header).child(body.grow(1.0).min_h(0.0));
+    if !rounded {
+        return card;
+    }
+    let ring = el()
+        .key("pane-ring")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .radius(k.radius.lg)
+        .border(1.0, k.c.border_muted)
+        .inert()
+        .a11y_hidden();
+    card.radius(k.radius.lg).clip_rounded(k.radius.lg).child(ring)
+}
 
 /// Handlers for a pane's grip and toggle, typed by the app's state.
 fn pane<S: 'static>(state: PaneState, access: PaneAccess<S>, content: El, sign: f32, toggle: bool) -> Pane {

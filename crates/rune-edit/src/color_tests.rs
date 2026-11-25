@@ -322,7 +322,7 @@ fn ime_preedit_and_rtl_and_unicode_with_color() {
     e.set_color(Some("#d93025"));
     e.set_caret(2);
     e.ime(&Ime::Preedit("に".into(), Some((0, 3)), Vec::new()));
-    let (spans, _, _, _) = e.rich_display_specs(rune_core::tok::TextStyle::new(14.0, 400.0), RichStyle::default());
+    let (spans, _, _, _) = e.rich_display_specs(rune_core::tok::TextStyle::new(14.0, 400.0), RichStyle::default(), None);
     let red = srgb_hex("#d93025").unwrap();
     let flat = flatten_spans(&spans);
     assert_eq!(flat.len(), 1, "committed halves + preedit merge into one coloured run: {flat:?}");
@@ -481,7 +481,7 @@ fn rich_display_specs_emits_color_and_keeps_link_on_top() {
     // Plain field without marks stays plain and produces no spans.
     let plain = TextEdit::new("plain");
     assert!(plain.is_plain());
-    let (spans, _, _, _) = plain.rich_display_specs(base, rs);
+    let (spans, _, _, _) = plain.rich_display_specs(base, rs, None);
     assert!(spans.is_empty());
 
     // Link covering 0..10 and Color covering 2..6 (Color starts AFTER Link): Link must still win.
@@ -493,7 +493,7 @@ fn rich_display_specs_emits_color_and_keeps_link_on_top() {
         ],
         vec![Block::Paragraph],
     );
-    let (spans, _, links, _) = e.rich_display_specs(base, rs);
+    let (spans, _, links, _) = e.rich_display_specs(base, rs, None);
     assert_eq!(links.len(), 1);
     let flat = flatten_spans(&spans);
     assert_eq!(flat.len(), 1, "Link should cover 0..10 uniformly over inner Color: {flat:?}");
@@ -509,7 +509,7 @@ fn rich_display_specs_emits_color_and_keeps_link_on_top() {
         ],
         vec![Block::Paragraph],
     );
-    let (spans2, _, _, _) = e2.rich_display_specs(base, rs);
+    let (spans2, _, _, _) = e2.rich_display_specs(base, rs, None);
     let flat2 = flatten_spans(&spans2);
     assert_eq!(
         flat2.iter().map(|s| (s.start, s.end, s.color)).collect::<Vec<_>>(),
@@ -520,7 +520,7 @@ fn rich_display_specs_emits_color_and_keeps_link_on_top() {
     let mut e3 = e2.clone();
     e3.set_caret(5);
     e3.ime(&Ime::Preedit("あ".into(), None, Vec::new()));
-    let (spans3, _, _, _) = e3.rich_display_specs(base, rs);
+    let (spans3, _, _, _) = e3.rich_display_specs(base, rs, None);
     let flat3 = flatten_spans(&spans3);
     assert!(
         flat3.iter().any(|s| s.start <= 5 && s.end >= 8 && s.color == Some(rs.link)),

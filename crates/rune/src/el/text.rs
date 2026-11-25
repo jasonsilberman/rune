@@ -488,6 +488,7 @@ impl El {
             && inp.decoration_overlines.is_empty()
             && inp.line_fills.is_empty()
             && inp.presence.is_empty()
+            && inp.block_look.is_none()
         {
             // A plain field lays out and draws exactly as before rich editing existed.
             t.spans.clear();
@@ -500,7 +501,8 @@ impl El {
             return;
         }
         let (mut base_spans, mut strikes, rich_links, blocks) =
-            inp.edit.rich_display_specs(t.style, inp.rich_style);
+            inp.edit.rich_display_specs(t.style, inp.rich_style, inp.block_look);
+        t.cold.block_look = inp.block_look;
         for d in &inp.decorations {
             for (ds, de) in inp.edit.map_range_to_display(d.start as usize, d.end as usize) {
                 let mut sp = d.clone();

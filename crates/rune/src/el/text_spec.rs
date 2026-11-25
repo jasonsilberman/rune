@@ -166,6 +166,8 @@ pub(crate) struct TextCold {
     pub(crate) line_fills: Vec<LineFill>,
     /// Per-paragraph [`Block`](crate::Block) attributes for `content`.
     pub(crate) blocks: Vec<crate::edit::Block>,
+    /// See [`El::block_look`](crate::El::block_look).
+    pub(crate) block_look: Option<crate::edit::BlockLook>,
     /// Line indices (`> 0`) created by `Shift+Return` (`<br>`).
     pub(crate) soft_breaks: Vec<u32>,
     /// [`Mark::Pill`](crate::Mark::Pill) chips in `content`, sorted.
@@ -208,6 +210,7 @@ impl Empty for TextCold {
         highlights: Vec::new(),
         line_fills: Vec::new(),
         blocks: Vec::new(),
+        block_look: None,
         soft_breaks: Vec::new(),
         pills: Vec::new(),
         isolates: Vec::new(),
@@ -284,6 +287,7 @@ impl TextSpec {
             content: &self.content,
             spans: &self.spans,
             blocks: &self.cold.blocks,
+            look: self.cold.block_look,
             pills: &self.cold.pills,
             span_boxes: &self.cold.span_boxes,
             inline_boxes: &self.cold.inline_boxes,
