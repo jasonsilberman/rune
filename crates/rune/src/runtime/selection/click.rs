@@ -364,7 +364,7 @@ impl RuntimeCore {
                         let h = hit(e, l.view(), tx, ty, s, single);
                         let line = e.line_of_byte(h.caret);
                         if clicks == 1 && !shift && !self.is_node_read_only(i)
-                            && let Some(&gutter @ crate::edit::Block::Check(_)) = e.blocks().get(line)
+                            && let Some(&gutter @ crate::edit::Block::Check(..)) = e.blocks().get(line)
                             && (0.0..gutter.indent_pt(metrics)).contains(&tx)
                         {
                             e.toggle_check(line);
