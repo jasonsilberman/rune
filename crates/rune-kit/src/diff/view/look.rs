@@ -50,8 +50,8 @@ pub(super) struct Look {
 /// What an app overrides in a [`Look`] through [`DiffView`]'s builder.
 #[derive(Default)]
 pub(super) struct LookSpec {
-    syntax_theme: Option<SyntaxTheme>,
-    code_font: Option<TextStyle>,
+    pub(super) syntax_theme: Option<SyntaxTheme>,
+    pub(super) code_font: Option<TextStyle>,
 }
 
 /// A line height of 0 means 1.25 × size in [`TextStyle`]; rows need the number.
@@ -117,9 +117,8 @@ pub(super) struct Tints {
 }
 
 impl Look {
-    pub(super) fn new(k: &Kit, spec: LookSpec) -> Look {
+    pub(super) fn new(k: &Kit, bg: Color, spec: LookSpec) -> Look {
         let c = &k.c;
-        let bg = c.bg_base;
         let dark = k.dark;
         let tints = |hue: Color, fg: Color| Tints {
             line: tint(bg, hue, if dark { 0.13 } else { 0.1 }),

@@ -95,6 +95,12 @@ pub enum DiffLabel<'a> {
         additions: usize,
         deletions: usize,
     },
+    /// Accessible name of a file header whose counts [`DiffView::totals`](super::DiffView::totals)
+    /// leaves out (English: `"path"` or `"path, renamed from old"`).
+    FilePath {
+        path: &'a str,
+        renamed_from: Option<&'a str>,
+    },
     /// Visible text and accessible name of the note row for a binary file
     /// (English: `"Binary file not shown"`).
     BinaryFile,
@@ -190,6 +196,10 @@ pub(super) fn english(label: DiffLabel<'_>) -> String {
         DiffLabel::FileSummary { path, renamed_from, additions, deletions } => match renamed_from {
             Some(old) => format!("{path}, renamed from {old}, {additions} added, {deletions} removed"),
             None => format!("{path}, {additions} added, {deletions} removed"),
+        },
+        DiffLabel::FilePath { path, renamed_from } => match renamed_from {
+            Some(old) => format!("{path}, renamed from {old}"),
+            None => path.to_owned(),
         },
         DiffLabel::BinaryFile => "Binary file not shown".into(),
         DiffLabel::MovedWithoutChanges => "File moved without changes".into(),

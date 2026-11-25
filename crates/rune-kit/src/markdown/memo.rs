@@ -400,6 +400,7 @@ impl Renderer {
 
     fn can_memo_flags(&self, flags: u8) -> bool {
         if flags & HAS_MATH != 0 { return false; }
+        if flags & HAS_DIFF != 0 && self.code_frame.as_ref().is_some_and(|w| w.diff.is_some()) { return false; }
         if flags & HAS_CODE != 0 && (!self.highlighter.is_builtin() || self.code_frame.as_ref().is_some_and(|w| w.frame.is_some() || w.wrap.is_some())) { return false; }
         if flags & HAS_MERMAID != 0 {
             #[cfg(feature = "mermaid")]
