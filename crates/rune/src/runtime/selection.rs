@@ -3,6 +3,7 @@ use super::*;
 
 pub(super) mod blink;
 pub(super) mod caret;
+pub(crate) mod caret_at;
 pub(super) mod click;
 pub(crate) mod field_lines;
 pub(crate) mod highlight_reads;
