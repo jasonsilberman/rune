@@ -762,7 +762,7 @@ fn dock(d: &Dock, key: &str, p: Pane, leading: bool, content: Contents) -> El {
                 .child(el().key("pane-open-main").size(0.0, 0.0).a11y_hidden().transition(instant).focus_return("main-pane"));
         }
     }
-    if open || s.is_resizing() {
+    if (open || s.is_resizing()) && s.min_width() < s.max_width() {
         let grip_label = if leading {
             d.sidebar_grip_label.unwrap_or(DEFAULT_SIDEBAR_GRIP_LABEL)
         } else {
