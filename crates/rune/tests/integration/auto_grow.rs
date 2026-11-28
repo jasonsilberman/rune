@@ -48,3 +48,18 @@ fn a_plain_field_fits_its_lines_springs_and_then_scrolls() {
     assert!(caret[1] >= viewport.rect[1] - 0.01 && caret[1] + caret[3] <= viewport.rect[1] + viewport.rect[3] + 0.01,
         "caret {caret:?} inside {:?}", viewport.rect);
 }
+
+#[test]
+fn a_press_in_the_empty_lines_focuses_the_field() {
+    let mut rt = Runtime::new(S { draft: TextEdit::new("") }, view, (400.0, 400.0), Env::new(true, 2.0));
+    settle(&mut rt);
+    let composer = find(&rt, "composer").rect;
+    let (x, y) = (composer[0] + composer[2] / 2.0, composer[1] + 1.5 * LINE);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(1.0 / 60.0);
+    assert!(rt.state.draft.focused, "a press on the second line, below the only line of text, focuses the field");
+    rt.key(KeyEvent { key: Key::Text("a".into()), mods: Mods::default() });
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.state.draft.text, "a");
+}

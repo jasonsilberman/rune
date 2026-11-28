@@ -319,7 +319,8 @@ pub fn text_input(edit: &TextEdit, style: TextStyle) -> El {
 
 /// Fits a multi-line [`text_input`] to its text: `min_lines` tall at least, growing with each
 /// wrapped line up to `max_lines`, then scrolling inside with the caret kept in view. The height
-/// springs on the element's motion. Returns `field` inside a scroll viewport keyed `"scroll"`, so
+/// springs on the element's motion. The field fills the viewport, so a press anywhere in its empty
+/// lines focuses it. Returns `field` inside a scroll viewport keyed `"scroll"`, so
 /// key the field and attach its handlers first. A smaller `.max_h(..)` caps it in points.
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn auto_grow(field: El, min_lines: usize, max_lines: usize) -> El {
@@ -327,7 +328,7 @@ pub fn auto_grow(field: El, min_lines: usize, max_lines: usize) -> El {
     let (min, max) = (min_lines.max(1), max_lines.max(min_lines.max(1)));
     col().key("scroll").w_full().shrink().min_h(min as f32 * line).max_h(max as f32 * line)
         .scroll(ScrollSpec { stick_bottom: false })
-        .child(field.animate_edit_layout())
+        .child(field.grow(1.0).animate_edit_layout())
 }
 
 /// Pins a closure to the signature [`El::on_edit`] needs, so Rust ties the returned borrow to
