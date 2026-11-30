@@ -107,17 +107,13 @@ impl TextSystem {
                 if let Some(bg) = s.bg {
                     let ring = ring_lookup.get(ink, s.start, s.end, scale);
                     let pad = s.bg_pad * scale;
-                    // Inline code's box is its font's content area, as a browser paints an inline
+                    // A span's box is its font's content area, as a browser paints an inline
                     // element's background: ascent over the baseline and descent under it, each
-                    // rounded to device px. Other spans balance on the cap height. Whole device pixels.
+                    // rounded to device px, so the box sits evenly about the capitals and holds the
+                    // descenders.
                     let fm = gr.run().font_metrics();
-                    let cap = fm.cap_height.unwrap_or(gr.run().font_size() * 0.7);
                     let base = origin[1] + m.baseline;
-                    let (top, bot) = if s.mono {
-                        (base.round() - fm.ascent.round(), base.round() + fm.descent.round())
-                    } else {
-                        ((base - cap * 1.35).round(), (base + cap * 0.55).round())
-                    };
+                    let (top, bot) = (base.round() - fm.ascent.round(), base.round() + fm.descent.round());
                     let (l, r) = ((x0 - pad).round(), (x0 + w + pad).round());
                     let rect = [l, top, r - l, bot - top];
                     // Touching runs with the same background and ring on one line (a span split by

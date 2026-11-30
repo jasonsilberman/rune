@@ -291,13 +291,8 @@ fn reference_decorations_with_rings(
                     .map(|&(_, _, c, rw)| (c, rw * scale));
                 let pad = s.bg_pad * scale;
                 let fm = gr.run().font_metrics();
-                let cap = fm.cap_height.unwrap_or(gr.run().font_size() * 0.7);
                 let base = origin[1] + m.baseline;
-                let (top, bot) = if s.mono {
-                    (base.round() - fm.ascent.round(), base.round() + fm.descent.round())
-                } else {
-                    ((base - cap * 1.35).round(), (base + cap * 0.55).round())
-                };
+                let (top, bot) = (base.round() - fm.ascent.round(), base.round() + fm.descent.round());
                 let (l, r) = ((x0 - pad).round(), (x0 + w + pad).round());
                 let rect = [l, top, r - l, bot - top];
                 let byte = (gr.run().text_range().end as u32).min(s.end).saturating_sub(1);
