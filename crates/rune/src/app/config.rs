@@ -45,6 +45,7 @@ pub(crate) struct RuntimeConfig<S: 'static> {
     pub(crate) on_ime: Option<fn(&mut S, &crate::Ime, &mut Tx) -> bool>,
     pub(crate) on_field_menu: Option<fn(&mut S, crate::FieldMenuRequest, &mut Tx)>,
     pub(crate) on_popup_menu: Option<fn(&mut S, crate::PopupMenuRequest, &mut Tx)>,
+    pub(crate) in_window_menus: bool,
     pub(crate) modifier_keys: bool,
     pub(crate) media_keys: bool,
     pub(crate) tab_visits_controls: bool,
@@ -82,6 +83,7 @@ impl<S: 'static> Clone for RuntimeConfig<S> {
             on_ime: self.on_ime,
             on_field_menu: self.on_field_menu,
             on_popup_menu: self.on_popup_menu,
+            in_window_menus: self.in_window_menus,
             modifier_keys: self.modifier_keys,
             media_keys: self.media_keys,
             tab_visits_controls: self.tab_visits_controls,
@@ -107,6 +109,7 @@ impl<S: 'static> Default for RuntimeConfig<S> {
             on_ime: None,
             on_field_menu: None,
             on_popup_menu: None,
+            in_window_menus: false,
             modifier_keys: false,
             media_keys: false,
             tab_visits_controls: false,
@@ -178,6 +181,7 @@ impl<S: 'static> Runtime<S> {
             on_ime,
             on_field_menu,
             on_popup_menu,
+            in_window_menus,
             modifier_keys,
             media_keys,
             tab_visits_controls,
@@ -198,6 +202,7 @@ impl<S: 'static> Runtime<S> {
         self.hooks.on_ime = on_ime;
         self.hooks.on_field_menu = on_field_menu;
         self.hooks.on_popup_menu = on_popup_menu;
+        self.core_mut().host.in_window_menus = in_window_menus;
         self.core_mut().configure_core(CoreConfig {
             modifier_keys,
             media_keys,
@@ -236,6 +241,23 @@ impl<S: 'static> crate::App<S> {
     /// ```
     pub fn on_popup_menu(mut self, f: fn(&mut S, crate::PopupMenuRequest, &mut Tx)) -> Self {
         self.runtime.on_popup_menu = Some(f);
+        self
+    }
+
+    /// Sends every pop-up menu to [`Self::on_popup_menu`] on macOS and Windows too, so an app
+    /// draws all its menus in-window (for example with `rune_kit::Menu::from_popup_menu`) and
+    /// they look the same as its other controls. Without `on_popup_menu` it does nothing.
+    ///
+    /// ```
+    /// use rune::{App, AppSpec, PopupMenuRequest, Tx, el};
+    ///
+    /// struct S { menu: Option<PopupMenuRequest> }
+    /// let _app = App::new(AppSpec::new("demo", (480.0, 320.0), || S { menu: None }, |_, _| el()))
+    ///     .on_popup_menu(|s: &mut S, req: PopupMenuRequest, _tx: &mut Tx| s.menu = Some(req))
+    ///     .in_window_menus();
+    /// ```
+    pub fn in_window_menus(mut self) -> Self {
+        self.runtime.in_window_menus = true;
         self
     }
 

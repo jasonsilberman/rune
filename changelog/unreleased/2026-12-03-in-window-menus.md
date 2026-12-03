@@ -1,0 +1,1 @@
+- `App::in_window_menus` sends every pop-up menu to `App::on_popup_menu` on macOS and Windows too, so an app can draw all its menus in-window with `rune_kit::Menu::from_popup_menu`.

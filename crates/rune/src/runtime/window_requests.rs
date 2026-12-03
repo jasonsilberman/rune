@@ -105,6 +105,8 @@ pub(crate) struct HostState {
     /// Test-only seam forcing `App::on_popup_menu` even where `popup_menu_supported()` is true.
     #[cfg(test)]
     pub(crate) force_popup_menu_fallback: bool,
+    /// `App::in_window_menus`: pop-up menus go to `App::on_popup_menu` even where native menus exist.
+    pub(crate) in_window_menus: bool,
     /// Pending text-field menu delivered to `App::on_field_menu`, awaiting `Tx::resolve_field_menu`.
     pub(in crate::runtime) field_menu_fallback: Option<Box<crate::runtime::field_menu::PendingFieldMenu>>,
     /// Monotonic token tagging each opened fallback field menu so a deferred pick never matches a newer menu.
@@ -218,6 +220,7 @@ impl HostState {
             popup_fallback_seq: 0,
             #[cfg(test)]
             force_popup_menu_fallback: false,
+            in_window_menus: false,
             field_menu_fallback: None,
             field_menu_seq: 0,
             deferred_field_menu_pick: None,

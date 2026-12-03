@@ -137,8 +137,9 @@ pub(crate) fn step(
 
 impl RuntimeCore {
     /// Whether the opt-in in-window pop-up menu fallback (`App::on_popup_menu`) is active for
-    /// this runtime: only when native pop-up menus are unavailable, NOT on `wasm32` (where
-    /// `bridge.js:showMenu` renders `take_popup()`), and the app registered `on_popup_menu`.
+    /// this runtime: only when native pop-up menus are unavailable or the app asked for
+    /// in-window menus (`App::in_window_menus`), NOT on `wasm32` (where `bridge.js:showMenu`
+    /// renders `take_popup()`), and the app registered `on_popup_menu`.
     pub(crate) fn popup_menu_fallback_active(&self, app: &dyn AppDriver) -> bool {
         if !app.has_on_popup_menu() {
             return false;
@@ -147,7 +148,7 @@ impl RuntimeCore {
         if self.host.force_popup_menu_fallback {
             return true;
         }
-        !crate::popup_menu_supported() && !cfg!(target_arch = "wasm32")
+        (self.host.in_window_menus || !crate::popup_menu_supported()) && !cfg!(target_arch = "wasm32")
     }
 
     /// Latches `Tx::resolve_popup_menu` during request latching.

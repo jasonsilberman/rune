@@ -440,3 +440,27 @@ fn default_link_context_menu_from_2339_routes_through_on_popup_menu_with_zero_sp
     rt.frame(0.0);
     assert_eq!(rt.state.opened, ["https://example.com/rune"]);
 }
+
+#[test]
+fn in_window_menus_send_every_menu_to_the_app() {
+    #[derive(Default)]
+    struct S {
+        requests: Vec<PopupMenuRequest>,
+        picks: Vec<Option<String>>,
+    }
+    fn view(_: &S, _: &mut Cx<S>) -> El { el().key("root").size(300.0, 200.0) }
+
+    let mut rt = App::new(AppSpec::new("in-window-menus", (300.0, 200.0), S::default, view))
+        .on_popup_menu(|s: &mut S, req: PopupMenuRequest, _| s.requests.push(req))
+        .in_window_menus()
+        .headless_runtime((300.0, 200.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.update(|_, tx| {
+        tx.popup_menu(PopupMenu::new().item(PopupItem::new("a", "A")), (10.0, 10.0), |s: &mut S, p, _| s.picks.push(p.map(str::to_owned)));
+    });
+    rt.frame(0.0);
+    assert_eq!(rt.state.requests.len(), 1);
+    rt.update(|_, tx| tx.resolve_popup_menu(Some("a")));
+    rt.frame(0.0);
+    assert_eq!(rt.state.picks, [Some("a".into())]);
+}
