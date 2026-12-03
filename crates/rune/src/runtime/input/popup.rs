@@ -176,7 +176,10 @@ impl RuntimeCore {
     /// A menu is about to take the mouse: press, capture and hover end now, as if the pointer
     /// left, rather than when it next moves. True when that changed anything.
     pub(crate) fn release_pointer_for_popup(&mut self) -> bool {
-        if self.host.popups.is_empty() || (self.pointer.pos.is_none() && !self.pointer_captured()) {
+        if self.host.popups.is_empty()
+            || self.host.popup_fallback.is_active()
+            || (self.pointer.pos.is_none() && !self.pointer_captured())
+        {
             return false;
         }
         self.cancel_pointer();

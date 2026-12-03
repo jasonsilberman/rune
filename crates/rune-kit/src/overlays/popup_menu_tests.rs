@@ -320,3 +320,65 @@ fn from_popup_menu_formats_keycaps_and_positions_from_start_edge_in_rtl() {
     assert_eq!(shortcut_el.text.as_deref(), Some(expected.as_str()));
     assert_ne!(shortcut_el.text.as_deref(), Some("ctrl+alt+0"));
 }
+
+#[test]
+fn in_window_menus_pick_an_item_where_native_menus_exist() {
+    let size = (420.0, 320.0);
+    let mut rt = App::new(AppSpec::new("kit-in-window-menus", size, || Demo { theme: "system".into(), ..Demo::default() }, view))
+        .on_popup_menu(|s: &mut Demo, req: PopupMenuRequest, _| s.popup = Some(req))
+        .in_window_menus()
+        .headless_runtime(size, Env::new(true, 1.0));
+    rt.frame(0.0);
+    let (bx, by) = rt.find("picker-btn").unwrap();
+    rt.pointer_down(bx, by);
+    rt.pointer_up(bx, by);
+    rt.frame(0.0);
+    assert!(rt.state.popup.is_some());
+    let (lx, ly) = rt.find("pm-item-light").expect("Light item mounted");
+    rt.pointer_down(lx, ly);
+    rt.pointer_up(lx, ly);
+    rt.frame(0.0);
+    rt.frame(0.0);
+    assert!(rt.state.popup.is_none());
+    assert_eq!(rt.state.picks, [Some("light".into())]);
+}
+
+#[test]
+fn in_window_menus_pick_with_frames_between_press_and_release() {
+    fn low_view(s: &Demo, cx: &mut Cx<Demo>) -> El {
+        let k = Kit::neutral(cx.system_dark());
+        let mut layer = Vec::new();
+        let body = col().key("body").w_full().h_full().justify_end().padding(16.0)
+            .child(el().key("low-btn").size(200.0, 32.0).on_press_tx(|_: &mut Demo, tx: &mut Tx| {
+                let menu = PopupMenu::new().item(PopupItem::new("a", "Alpha")).item(PopupItem::new("b", "Beta"));
+                tx.popup_menu(menu, "low-btn", |s: &mut Demo, p, _| s.picks.push(p.map(str::to_owned)));
+            }));
+        if let Some(req) = &s.popup {
+            let _ = Menu::from_popup_menu("pm", req, |s: &mut Demo, picked, tx: &mut Tx| {
+                s.popup = None;
+                tx.resolve_popup_menu(picked);
+            })
+            .build(&k, &mut layer);
+        }
+        root(body, layer)
+    }
+    let size = (420.0, 320.0);
+    let mut rt = App::new(AppSpec::new("kit-upward-menu", size, Demo::default, low_view))
+        .on_popup_menu(|s: &mut Demo, req: PopupMenuRequest, _| s.popup = Some(req))
+        .in_window_menus()
+        .headless_runtime(size, Env::new(true, 1.0));
+    rt.frame(0.0);
+    let (bx, by) = rt.find("low-btn").unwrap();
+    rt.pointer_down(bx, by);
+    rt.pointer_up(bx, by);
+    rt.frame(0.0);
+    rt.frame(0.5);
+    let (lx, ly) = rt.find("pm-item-b").expect("Beta item mounted");
+    assert!(ly < by, "the menu opens above its button");
+    rt.pointer_down(lx, ly);
+    rt.frame(0.55);
+    rt.pointer_up(lx, ly);
+    rt.frame(0.6);
+    assert_eq!(rt.state.picks, [Some("b".into())]);
+}
+

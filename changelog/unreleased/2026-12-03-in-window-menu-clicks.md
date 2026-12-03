@@ -1,0 +1,1 @@
+- An in-window menu (`App::on_popup_menu`) picks the item a click lands on even when frames run between the press and the release; before, each frame cancelled the press as if a native menu had taken the mouse.
