@@ -28,6 +28,7 @@ impl Kit {
         let c = Palette {
             page: t.bg,
             bg_base: t.card,
+            bg_field: t.card,
             bg_deep: t.bg,
             layer_01: t.bg,
             layer_02: t.control_track,

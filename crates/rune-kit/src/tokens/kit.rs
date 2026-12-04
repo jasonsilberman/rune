@@ -24,6 +24,9 @@ pub struct Palette {
     /// The page behind components (Storybook's frame, an app's window).
     pub page: Color,
     pub bg_base: Color,
+    /// A text field's and text area's own fill; `bg_base` unless a theme lifts its fields off
+    /// the page.
+    pub bg_field: Color,
     pub bg_deep: Color,
     pub layer_01: Color,
     pub layer_02: Color,

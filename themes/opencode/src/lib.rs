@@ -134,6 +134,7 @@ fn build(dark: bool) -> Kit {
     let palette = Palette {
         page: c("background-base"),
         bg_base: blend,
+        bg_field: blend,
         bg_deep: v("background-bg-deep"),
         layer_01: v("background-bg-layer-01"),
         layer_02: v("background-bg-layer-02"),

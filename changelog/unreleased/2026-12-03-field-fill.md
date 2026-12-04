@@ -1,0 +1,1 @@
+- `Palette::bg_field` is a text field's and text area's own fill, `bg_base` by default, so a theme can lift its fields off the page (a dark theme's, like System Settings').

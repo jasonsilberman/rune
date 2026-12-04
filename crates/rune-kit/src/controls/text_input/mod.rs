@@ -25,7 +25,7 @@ pub(crate) fn shell(k: &Kit, e: El, state: State, invalid: bool, focused: bool) 
     let hover = state == State::Hover && !invalid && !focused;
     let e = k.hover_surface(
         e.radius(m.radius).token_motion(k.motion.control),
-        c.bg_base,
+        c.bg_field,
         c.hover,
         hover,
         state == State::Rest && !invalid && !focused,
