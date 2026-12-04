@@ -36,6 +36,8 @@ pub(crate) struct MotionState {
     /// unmounts at once. On for every window an app opens (`tooling::runtime_for`); a bare
     /// `Runtime` keeps every commit's motion.
     pub(in crate::runtime) motion_needs_cause: bool,
+    /// `App::instant_input`: a commit lands at once unless a handler asked for motion.
+    pub(crate) instant_input: bool,
     pub(super) loops: HashMap<NodeId, rune_motion::LoopTrack>,
     /// Shared host deadline: unscaled wake time and corresponding animation time.
     loop_wake: Option<(f64, f64)>,
@@ -84,6 +86,7 @@ impl MotionState {
             loops_active: false,
             time_scaled: false,
             motion_needs_cause: false,
+            instant_input: false,
             loops: HashMap::default(),
             loop_wake: None,
             launches: Default::default(),

@@ -1,0 +1,1 @@
+- `App::instant_input` lands every commit at once unless a handler calls `Tx::animated`: presses, keys and polls change the view in place, with no layout springs or entrance and exit fades.
