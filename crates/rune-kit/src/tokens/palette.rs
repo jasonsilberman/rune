@@ -156,6 +156,7 @@ impl Kit {
         kit.c = Palette {
             page: bg,
             bg_base: bg,
+            bg_field: bg,
             bg_deep: bg,
             layer_01: l1,
             layer_02: l2,
