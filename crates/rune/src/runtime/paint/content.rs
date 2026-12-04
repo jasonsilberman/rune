@@ -1040,6 +1040,8 @@ impl RuntimeCore {
             } else {
                 None
             };
+            let blinking = n.input.as_ref().filter(|_| caret_color.is_some_and(|c| c[3] > 0.0)).map(|inp| crate::runtime::selection::caret_blink::caret_key(&n.path, &inp.edit));
+            let caret_color = caret_color.filter(|_| blinking.is_none_or(|key| self.caret_blinks_on(key)));
             if let Some(cc) = caret_color {
                 for c in caret.into_iter().chain(extra_carets) {
                     if c[2] > 0.0 && c[3] > 0.0

@@ -3,6 +3,7 @@ use super::*;
 
 pub(super) mod caret;
 pub(crate) mod caret_at;
+pub(super) mod caret_blink;
 pub(super) mod click;
 pub(super) mod field_lines;
 pub(crate) mod image_menu;

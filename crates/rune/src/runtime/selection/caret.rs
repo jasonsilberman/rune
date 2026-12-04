@@ -69,6 +69,8 @@ pub(crate) struct TextInputState {
     pub(crate) field_tap: bool,
     /// The focused spellchecked field's word at the caret (`spell::pause`).
     pub(in crate::runtime) spell_watch: Option<crate::spell::pause::Watch>,
+    /// The caret the last paint drew, and where its blink is (`caret_blink`).
+    pub(in crate::runtime) caret_blink: super::caret_blink::Blink,
     /// Linux's primary selection (`runtime/input/primary_selection.rs`).
     #[cfg(any(target_os = "linux", test))]
     pub(crate) primary: primary_selection::PrimarySelection,
@@ -112,6 +114,7 @@ impl TextInputState {
             ime_reset: false,
             field_tap: false,
             spell_watch: None,
+            caret_blink: Default::default(),
             #[cfg(any(target_os = "linux", test))]
             primary: Default::default(),
             paste_request: None,
