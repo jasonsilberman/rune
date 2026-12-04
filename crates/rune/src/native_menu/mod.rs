@@ -98,6 +98,30 @@ struct Description {
     kind: EntryKind,
 }
 
+impl Description {
+    /// Whether `other` differs from this only in title, enabled and checked state, so the items
+    /// already in the bar can show it in place.
+    fn same_shape(&self, other: &Self) -> bool {
+        let (a, b) = (&self.meta, &other.meta);
+        a.id == b.id
+            && a.location == b.location
+            && a.after == b.after
+            && a.equivalent == b.equivalent
+            && a.keys_first == b.keys_first
+            && a.alternate == b.alternate
+            && a.replaces_about == b.replaces_about
+            && match (&self.kind, &other.kind) {
+                (EntryKind::Action, EntryKind::Action) | (EntryKind::Separator, EntryKind::Separator) => true,
+                (EntryKind::Submenu(x), EntryKind::Submenu(y)) => same_shape(x, y),
+                _ => false,
+            }
+    }
+}
+
+fn same_shape(a: &[Description], b: &[Description]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.same_shape(b))
+}
+
 enum MenuAction<S> {
     Fn(fn(&mut S, &mut Tx)),
     #[allow(clippy::type_complexity)]
@@ -330,6 +354,9 @@ struct CoreState {
     /// Each new set of items is a new attempt: a click on an item from an earlier set, or a
     /// guard that drained one, is stale. It is the version of `descriptions`, so it outlives a run.
     revision: Seq,
+    /// Each new set of the same items with other titles, enabled or checked state, which the bar
+    /// shows in place. Clicks on the items stay good across it.
+    look: Seq,
     presence: Presence,
     errors: Vec<MenuError>,
 }
@@ -358,6 +385,7 @@ impl Default for HubCore {
                 descriptions: Vec::new(),
                 clear_gen: 0,
                 revision: Seq::default(),
+                look: Seq::default(),
                 presence: Presence::Absent,
                 errors: Vec::new(),
             }),
@@ -401,9 +429,10 @@ impl<S> Hub<S> {
         let mut state = crate::sync::lock_unpoisoned(&self.core.state);
         state.check_set(&descriptions)?;
         let mut actions = crate::sync::lock_unpoisoned(&self.actions);
+        let in_place = same_shape(&state.descriptions, &descriptions);
         state.descriptions = descriptions;
         *actions = (state.clear_gen, new_actions);
-        state.revision.next();
+        if in_place { state.look.next(); } else { state.revision.next(); }
         Ok(())
     }
 
@@ -486,7 +515,11 @@ impl<S: 'static> AppHandle<S> {
     /// the new snapshot; enabled/checked changes reach the native menu bar on the next event-loop
     /// drain. Native installation failures are retained by take_menu_errors(). On unsupported
     /// platforms (Linux, web, mobile) this returns Unsupported without changing anything (except
-    /// inside a headless run). Named top-level menus also take the app's current labels
+    /// inside a headless run). A snapshot of the same items (ids, places, key equivalents and
+    /// nesting) that changes only titles, enabled or checked state updates the macOS items in
+    /// place: open menus change as they are shown, and a click on an item already queued still
+    /// runs. So an app can set its menu again whenever its state changes, and every menu shows
+    /// that state when it opens. Named top-level menus also take the app's current labels
     /// (`rune::set_labels`), so an app calls this again after its language changes.
     pub fn set_menu(&self, items: impl IntoIterator<Item = MenuItem<S>>) -> Result<(), MenuError> {
         let mut actions = Vec::new();

@@ -1,0 +1,1 @@
+- `AppHandle::set_menu` with the same items (ids, places, key equivalents and nesting) and only new titles, enabled or checked state changes the macOS items in place instead of rebuilding them: an open menu shows the change, a click already queued still runs, and an app can set its menu after every state change so each menu shows that state when it opens.

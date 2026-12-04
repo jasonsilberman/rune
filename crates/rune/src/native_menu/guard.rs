@@ -119,8 +119,8 @@ pub(crate) struct MenuGuard {
 enum Placed {
     /// Its first drain, or another App's window took the bar since.
     Fresh,
-    /// The bar holds the items of this revision.
-    Synced(Attempt),
+    /// The bar holds the items of this revision, with titles and states of this look.
+    Synced(Attempt, Attempt),
 }
 
 impl MenuGuard {
@@ -230,8 +230,15 @@ impl MenuGuard {
         if bar_state(|wait| wait.waits()) { return; }
         let Some(core) = self.core.upgrade() else { return };
         let state = crate::sync::lock_unpoisoned(&core.state);
-        if matches!(self.placed, Placed::Synced(at) if at == state.revision.current()) { return; }
-        let (descriptions, revision, headless) = (state.descriptions.clone(), state.revision.current(), state.presence.headless());
+        let (revision, look) = (state.revision.current(), state.look.current());
+        let restyle = match self.placed {
+            Placed::Synced(at, seen) if at == revision => {
+                if seen == look { return; }
+                true
+            }
+            _ => false,
+        };
+        let (descriptions, headless) = (state.descriptions.clone(), state.presence.headless());
         drop(state);
         let result = validate(&descriptions).and_then(|()| {
             if headless { return Ok(()); }
@@ -256,6 +263,10 @@ impl MenuGuard {
                         Bar::Owned { guard, native } if guard != self.id => (Bar::Owned { guard, native }, Ok(())),
                         // Dropping the `Native` takes its items out.
                         Bar::Owned { .. } | Bar::Free if descriptions.is_empty() => (Bar::Free, Ok(())),
+                        Bar::Owned { native, .. } if restyle => {
+                            native.restyle(&descriptions);
+                            (Bar::Owned { guard: self.id, native }, Ok(()))
+                        }
                         Bar::Owned { mut native, .. } => {
                             let result = native.set(&descriptions, make_sink());
                             (Bar::Owned { guard: self.id, native }, result)
@@ -274,18 +285,19 @@ impl MenuGuard {
             }
             #[cfg(target_os = "windows")]
             {
+                let _ = restyle;
                 let Some(native) = &mut self.win32 else { return Ok(()); };
                 native.set(&descriptions, make_sink())
             }
             #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-            { if descriptions.is_empty() { Ok(()) } else { Err(MenuError::Unsupported) } }
+            { let _ = restyle; if descriptions.is_empty() { Ok(()) } else { Err(MenuError::Unsupported) } }
         });
         // The app's labels may have changed with its language since the menus were made.
         #[cfg(target_os = "macos")]
         if !headless && let Some(mtm) = objc2::MainThreadMarker::new() {
             default_macos::relabel(&objc2_app_kit::NSApplication::sharedApplication(mtm));
         }
-        self.placed = Placed::Synced(revision);
+        self.placed = Placed::Synced(revision, look);
         if let Err(error) = result {
             eprintln!("rune: {error}");
             crate::sync::lock_unpoisoned(&core.state).errors.push(error);
