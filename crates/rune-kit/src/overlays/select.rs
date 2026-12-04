@@ -724,7 +724,7 @@ impl Select {
                     .pr(6.0)
                     .gap(8.0)
                     .radius(k.radius.md)
-                    .fill(if self.open || self.state == State::Hover { over(c.hover, c.bg_base) } else { c.bg_base });
+                    .fill(if self.open || self.state == State::Hover { over(c.hover, c.bg_button_neutral) } else { c.bg_button_neutral });
                 if let Some(leading) = self.leading.take() {
                     t = t.child(row().key("leading").center_y().a11y_hidden().child(leading));
                 }
