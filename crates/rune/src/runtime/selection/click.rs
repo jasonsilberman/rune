@@ -24,6 +24,11 @@ pub(in crate::runtime) struct Hit {
     cluster: usize,
 }
 
+/// Whether text x `x` on line `line` of `e` falls on that line's to-do check box (its gutter).
+fn on_check_box(e: &crate::edit::TextEdit, line: usize, x: f32, metrics: crate::edit::BlockMetrics) -> bool {
+    matches!(e.blocks().get(line), Some(&gutter @ crate::edit::Block::Check(..)) if (0.0..gutter.indent_pt(metrics)).contains(&x))
+}
+
 /// Whether the runtime's held press belongs to a text field.
 #[derive(Default)]
 enum Capture {
@@ -173,7 +178,8 @@ impl RuntimeCore {
     }
 
     /// Whether text field node `i` shows `Cursor::Pointer` at window point `(x, y)` (over an
-    /// `on_link` link or an `on_pill_press` pill chip when not dragging a selection).
+    /// `on_link` link, a to-do check box it toggles, or an `on_pill_press` pill chip when not
+    /// dragging a selection).
     pub(in crate::runtime) fn input_pointer_cursor(&self, i: usize, x: f32, y: f32) -> bool {
         let Some(inp) = self.tree.nodes[i].input.as_deref() else { return false };
         let input_link = self.tree.nodes[i].text.as_ref().is_some_and(|t| t.cold.on_link.is_some())
@@ -183,12 +189,29 @@ impl RuntimeCore {
         if input_link {
             return true;
         }
+        if self.input_check_at(i, x, y) {
+            return true;
+        }
         inp.on_pill_press.is_some()
             && !self.tree.nodes[i].a11y.disabled
             && !self.kbd.held_mods.shift
             && (self.edit.input_click.dragging_path().is_none()
                 || self.pointer.press_held().is_some_and(|h| !h.moved))
             && self.input_pill_at(i, x, y).is_some()
+    }
+
+    /// Whether window point `(x, y)` is over a to-do check box a click in editable text field `i`
+    /// toggles, when no selection drag or Shift-click would take the press instead.
+    fn input_check_at(&self, i: usize, x: f32, y: f32) -> bool {
+        let n = &self.tree.nodes[i];
+        let (Some(inp), Some(laid)) = (n.input.as_deref(), n.text_layout.as_ref()) else { return false };
+        if n.a11y.disabled || self.kbd.held_mods.shift || self.edit.input_click.dragging_path().is_some() || self.is_node_read_only(i) {
+            return false;
+        }
+        let Some([tx, ty]) = self.input_text_point(i, x, y) else { return false };
+        let metrics = n.text.as_ref().map_or_else(crate::edit::BlockMetrics::default, |t| crate::edit::BlockMetrics::new(t.style.size, t.cold.block_look));
+        let line = inp.edit.line_of_byte(hit(&inp.edit, laid.view(), tx, ty, self.env.scale, inp.single_line).caret);
+        on_check_box(&inp.edit, line, tx, metrics)
     }
 
     /// A mouse press at (x, y) on text field `ji`, down at `down_at`; `second` when it's the
@@ -363,10 +386,7 @@ impl RuntimeCore {
                     if let (Some(l), Some([tx, ty])) = (layout, point) {
                         let h = hit(e, l.view(), tx, ty, s, single);
                         let line = e.line_of_byte(h.caret);
-                        if clicks == 1 && !shift && !self.is_node_read_only(i)
-                            && let Some(&gutter @ crate::edit::Block::Check(..)) = e.blocks().get(line)
-                            && (0.0..gutter.indent_pt(metrics)).contains(&tx)
-                        {
+                        if clicks == 1 && !shift && !self.is_node_read_only(i) && on_check_box(e, line, tx, metrics) {
                             e.toggle_check(line);
                             self.edit.clear_input_click();
                             if let Some(change) = change {

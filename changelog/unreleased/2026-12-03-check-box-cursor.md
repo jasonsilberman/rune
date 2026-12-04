@@ -1,0 +1,1 @@
+- Text fields: the pointer over a to-do check box that a click toggles in an editable rich field is the pointing hand (`Cursor::Pointer`), not the I-beam; read-only fields, Shift and selection drags keep the I-beam.
