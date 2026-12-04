@@ -69,6 +69,7 @@ mod scroll_growth;
 mod scroll_hover;
 mod scroll_retarget;
 mod scroll_spring;
+mod selection_padding;
 mod secondary_drag;
 mod secure_text;
 mod selection_edge_walk;
