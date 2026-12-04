@@ -11,7 +11,7 @@ use objc2_app_kit::{NSApplication, NSMenu, NSMenuItem};
 use objc2_foundation::{NSObject, NSString};
 
 type Sink = Arc<dyn Fn(&str) + Send + Sync>;
-struct Action { id: String, enabled: bool, keys_first: bool, sink: Sink }
+struct Action { id: String, enabled: Cell<bool>, keys_first: bool, sink: Sink }
 define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
@@ -23,14 +23,14 @@ define_class!(
         #[unsafe(method(runeMenuAction:))]
         fn perform(&self, _sender: &NSMenuItem) {
             let Action { id, enabled, keys_first, sink } = self.ivars();
-            if *enabled && std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            if enabled.get() && std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let (id, sink) = (id.clone(), sink.clone());
                 let run: Arc<dyn Fn() + Send + Sync> = Arc::new(move || sink(&id));
                 if !*keys_first || !super::standard_macos::defer_key(run.clone()) { run(); }
             })).is_err() { eprintln!("rune: native menu callback panicked"); }
         }
         #[unsafe(method(validateMenuItem:))]
-        fn validate(&self, _sender: &NSMenuItem) -> bool { self.ivars().enabled }
+        fn validate(&self, _sender: &NSMenuItem) -> bool { self.ivars().enabled.get() }
     }
 );
 
@@ -65,7 +65,7 @@ pub(crate) fn set_jump_menu(list: &crate::jump_list::JumpList) {
         let mut add = |title: &str, argument: Option<&str>| {
             let item = NSMenuItem::initWithTitle_action_keyEquivalent(mtm.alloc(), &NSString::from_str(title), argument.map(|_| sel!(runeMenuAction:)), &NSString::from_str(""));
             if let Some(argument) = argument {
-                let target: Retained<MenuTarget> = msg_send![super(mtm.alloc().set_ivars(Action { id: argument.to_owned(), enabled: true, keys_first: false, sink: sink.clone() })), init];
+                let target: Retained<MenuTarget> = msg_send![super(mtm.alloc().set_ivars(Action { id: argument.to_owned(), enabled: Cell::new(true), keys_first: false, sink: sink.clone() })), init];
                 item.setTarget(Some(&target));
                 targets.push(target);
             } else {
@@ -108,13 +108,20 @@ pub(super) struct Native {
     entries: Vec<(Retained<NSMenu>, Retained<NSMenuItem>)>,
     /// Top-level menus it made, in their menu bars.
     tops: Vec<(Retained<NSMenu>, Retained<NSMenuItem>)>,
-    targets: Vec<Retained<MenuTarget>>,
+    /// Every item it made, separators and submenus too, in the order `walk` visits descriptions.
+    built: Vec<Built>,
+}
+
+/// One item `build_item` made, and the target of an action item.
+struct Built {
+    item: Retained<NSMenuItem>,
+    target: Option<Retained<MenuTarget>>,
 }
 impl Native {
     pub(super) fn new() -> Result<Self, MenuError> {
         let mtm = MainThreadMarker::new().ok_or_else(|| MenuError::Backend("menus require the main thread".into()))?;
         if OWNED.with(|owned| owned.replace(true)) { return Err(MenuError::InUse); }
-        Ok(Self { mtm, entries: Vec::new(), tops: Vec::new(), targets: Vec::new() })
+        Ok(Self { mtm, entries: Vec::new(), tops: Vec::new(), built: Vec::new() })
     }
     fn clear(&mut self) {
         for (menu, item) in self.entries.drain(..) {
@@ -125,7 +132,7 @@ impl Native {
         }
         // A menu the standard items joined stays for them.
         for (root, top) in self.tops.drain(..) { super::default_macos::remove_top_if_empty(&root, &top); }
-        self.targets.clear();
+        self.built.clear();
         DOCK.with(|slot| *slot.borrow_mut() = None);
         super::default_macos::sync_standard(&NSApplication::sharedApplication(self.mtm));
     }
@@ -136,9 +143,9 @@ impl Native {
         let app = NSApplication::sharedApplication(self.mtm);
         if descriptions.iter().any(|d| d.meta.location == Location::Dock) { install_dock_hook(&app)?; }
         // Construct all items, nested submenus, and targets before removing the previous snapshot.
-        let mut new_targets = Vec::new();
+        let mut new_built = Vec::new();
         let prepared: Vec<_> = descriptions.iter().map(|d| {
-            let item = build_item(self.mtm, d, true, &sink, &mut new_targets);
+            let item = build_item(self.mtm, d, true, &sink, &mut new_built);
             (d, item)
         }).collect();
         self.clear();
@@ -206,7 +213,7 @@ impl Native {
                 self.entries.push((menu, item));
             }
         });
-        self.targets = new_targets;
+        self.built = new_built;
         // Each menu reads the app's way; the bar keeps the system's order of its menus.
         if let Some(root) = app.mainMenu() {
             for top in (0..root.numberOfItems()).filter_map(|i| root.itemAtIndex(i)).filter_map(|i| i.submenu()) {
@@ -228,26 +235,31 @@ impl Native {
     }
 }
 
-/// Builds one `NSMenuItem` (leaf action, separator, or recursive submenu), appending every
-/// created `MenuTarget` to `targets`. `ancestors_enabled` is false whenever an enclosing submenu
-/// is disabled, so nested targets refuse to validate or fire even via key equivalents.
+/// Builds one `NSMenuItem` (leaf action, separator, or recursive submenu), appending it and then
+/// its descendants to `built`, in the order `restyle` walks them. `ancestors_enabled` is false
+/// whenever an enclosing submenu is disabled, so nested targets refuse to validate or fire even
+/// via key equivalents.
 unsafe fn build_item(
     mtm: MainThreadMarker,
     d: &Description,
     ancestors_enabled: bool,
     sink: &Sink,
-    targets: &mut Vec<Retained<MenuTarget>>,
+    built: &mut Vec<Built>,
 ) -> Retained<NSMenuItem> {
-    // SAFETY: caller holds a main-thread marker; every MenuTarget is pushed into `targets`
+    // SAFETY: caller holds a main-thread marker; every MenuTarget is pushed into `built`
     // and kept alive until `clear_item_targets` detaches it.
     unsafe {
+        let effective_enabled = ancestors_enabled && d.meta.enabled;
         match &d.kind {
-            EntryKind::Separator => NSMenuItem::separatorItem(mtm),
+            EntryKind::Separator => {
+                let item = NSMenuItem::separatorItem(mtm);
+                built.push(Built { item: item.clone(), target: None });
+                item
+            }
             EntryKind::Action => {
-                let effective_enabled = ancestors_enabled && d.meta.enabled;
                 let target: Retained<MenuTarget> = msg_send![super(mtm.alloc().set_ivars(Action {
                     id: d.meta.id.clone(),
-                    enabled: effective_enabled,
+                    enabled: Cell::new(effective_enabled),
                     keys_first: d.meta.keys_first,
                     sink: sink.clone(),
                 })), init];
@@ -262,19 +274,20 @@ unsafe fn build_item(
                 item.setState(if d.meta.checked { 1 } else { 0 });
                 item.setAlternate(d.meta.alternate);
                 super::set_key_equivalent(&item, d.meta.equivalent.as_ref());
-                targets.push(target);
+                built.push(Built { item: item.clone(), target: Some(target) });
                 item
             }
             EntryKind::Submenu(children) => {
-                let effective_enabled = ancestors_enabled && d.meta.enabled;
                 let title = NSString::from_str(&d.meta.title);
+                let item = NSMenuItem::new(mtm);
+                built.push(Built { item: item.clone(), target: None });
                 let submenu = NSMenu::new(mtm);
                 submenu.setTitle(&title);
                 submenu.setAutoenablesItems(false);
                 let mut placed: Vec<(&str, Retained<NSMenuItem>)> = Vec::new();
                 let mut chained: Vec<(&str, Retained<NSMenuItem>)> = Vec::new();
                 for child in children {
-                    let ns_child = build_item(mtm, child, effective_enabled, sink, targets);
+                    let ns_child = build_item(mtm, child, effective_enabled, sink, built);
                     let anchor = child.meta.after.as_deref()
                         .and_then(|a| anchor_index(&submenu, a, &placed, &chained).map(|i| (a, i)));
                     if let Some((a, index)) = anchor {
@@ -288,7 +301,6 @@ unsafe fn build_item(
                         placed.push((&child.meta.id, ns_child));
                     }
                 }
-                let item = NSMenuItem::new(mtm);
                 item.setTitle(&title);
                 item.setSubmenu(Some(&submenu));
                 item.setEnabled(effective_enabled);
@@ -300,8 +312,35 @@ unsafe fn build_item(
     }
 }
 
+impl Native {
+    /// Shows `descriptions`, the same items as the bar holds with other titles, enabled or
+    /// checked state, on the items already there. AppKit asks each target whether it is enabled
+    /// whenever a menu opens or a key equivalent is pressed, so both see the new state.
+    pub(super) fn restyle(&self, descriptions: &[Description]) {
+        let mut built = self.built.iter();
+        restyle(descriptions, true, &mut built);
+    }
+}
+
+fn restyle<'a>(descriptions: &[Description], ancestors_enabled: bool, built: &mut impl Iterator<Item = &'a Built>) {
+    for d in descriptions {
+        let Some(Built { item, target }) = built.next() else { return };
+        let enabled = ancestors_enabled && d.meta.enabled;
+        if let Some(target) = target { target.ivars().enabled.set(enabled); }
+        if matches!(d.kind, EntryKind::Separator) { continue; }
+        let title = NSString::from_str(&d.meta.title);
+        if item.title() != title { item.setTitle(&title); }
+        item.setEnabled(enabled);
+        item.setState(if d.meta.checked { 1 } else { 0 });
+        if let EntryKind::Submenu(children) = &d.kind {
+            if let Some(submenu) = item.submenu() { submenu.setTitle(&title); }
+            restyle(children, enabled, built);
+        }
+    }
+}
+
 /// Detaches targets and actions recursively through any nested submenus before releasing
-/// `Native::targets`.
+/// `Native::built`.
 unsafe fn clear_item_targets(item: &NSMenuItem) {
     // SAFETY: main-thread AppKit items; indices are bounded by `numberOfItems`.
     unsafe {

@@ -58,6 +58,24 @@ fn replacement_disable_and_shutdown_cancel_stale_actions() {
 }
 
 #[test]
+fn same_items_with_new_states_keep_queued_clicks_and_change_in_place() {
+    let app = app().menu_item(item("quick")).menu_item(item("other").menu("Tools"));
+    let _guard = MenuGuard::attach(&app.shared, true);
+    let handle = app.handle();
+    let revision = |app: &App<Vec<u32>>| app.shared.menus.core.state.lock().unwrap().revision.current();
+    let before = revision(&app);
+    fire(&app.shared, "quick").unwrap();
+    handle.set_menu([item("quick").checked(true), item("other").menu("Tools").enabled(false)]).unwrap();
+    assert_eq!(revision(&app), before);
+    let mut state = Vec::new();
+    drain(&app, &mut state);
+    assert_eq!(state, [1]);
+    assert_eq!(fire(&app.shared, "other"), Err(MenuError::Disabled("other".into())));
+    handle.set_menu([item("quick"), item("other").menu("File")]).unwrap();
+    assert_ne!(revision(&app), before);
+}
+
+#[test]
 fn validation_is_atomic_and_ambiguous_titles_require_ids() {
     let app = app().menu_item(item("first")).menu_item(item("second").menu("Tools"));
     let _guard = MenuGuard::attach(&app.shared, true);

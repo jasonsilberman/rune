@@ -77,6 +77,30 @@ struct Description {
     kind: EntryKind,
 }
 
+impl Description {
+    /// Whether `other` differs from this only in title, enabled and checked state, so the items
+    /// already in the bar can show it in place.
+    fn same_shape(&self, other: &Self) -> bool {
+        let (a, b) = (&self.meta, &other.meta);
+        a.id == b.id
+            && a.location == b.location
+            && a.after == b.after
+            && a.equivalent == b.equivalent
+            && a.keys_first == b.keys_first
+            && a.alternate == b.alternate
+            && a.replaces_about == b.replaces_about
+            && match (&self.kind, &other.kind) {
+                (EntryKind::Action, EntryKind::Action) | (EntryKind::Separator, EntryKind::Separator) => true,
+                (EntryKind::Submenu(x), EntryKind::Submenu(y)) => same_shape(x, y),
+                _ => false,
+            }
+    }
+}
+
+fn same_shape(a: &[Description], b: &[Description]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.same_shape(b))
+}
+
 enum MenuAction<S> {
     Fn(fn(&mut S, &mut Tx)),
     Shared(Arc<dyn Fn(&mut S, &mut Tx) + Send + Sync>),
@@ -304,6 +328,9 @@ struct CoreState {
     /// Each new set of items is a new attempt: a click on an item from an earlier set, or a
     /// guard that drained one, is stale. It is the version of `descriptions`, so it outlives a run.
     revision: Seq,
+    /// Each new set of the same items with other titles, enabled or checked state, which the bar
+    /// shows in place. Clicks on the items stay good across it.
+    look: Seq,
     presence: Presence,
     errors: Vec<MenuError>,
 }
@@ -332,6 +359,7 @@ impl Default for HubCore {
                 descriptions: Vec::new(),
                 clear_gen: 0,
                 revision: Seq::default(),
+                look: Seq::default(),
                 presence: Presence::Absent,
                 errors: Vec::new(),
             }),
@@ -375,9 +403,10 @@ impl<S> Hub<S> {
         let mut state = self.core.state.lock().unwrap();
         state.check_set(&descriptions)?;
         let mut actions = self.actions.lock().unwrap();
+        let in_place = same_shape(&state.descriptions, &descriptions);
         state.descriptions = descriptions;
         *actions = (state.clear_gen, new_actions);
-        state.revision.next();
+        if in_place { state.look.next(); } else { state.revision.next(); }
         Ok(())
     }
 
@@ -454,6 +483,10 @@ impl<S: 'static> App<S> {
 impl<S: 'static> AppHandle<S> {
     /// Replace all this App's custom items, preserving native defaults. Validates and queues
     /// the new snapshot; enabled/checked changes reach AppKit on the next event-loop drain.
+    /// A snapshot of the same items (ids, places, key equivalents and nesting) that changes only
+    /// titles, enabled or checked state updates the items in place: open menus change as they
+    /// are shown, and a click on an item already queued still runs. So an app can set its menu
+    /// again whenever its state changes, and every menu shows that state when it opens.
     /// Native installation failures are retained by take_menu_errors(). On Windows/Linux this
     /// returns Unsupported without changing anything (except inside a headless run). On macOS
     /// the menus and standard items Rune made also take the app's current labels
@@ -662,8 +695,8 @@ pub(crate) struct MenuGuard {
 enum Placed {
     /// Its first drain, or another App's window took the bar since.
     Fresh,
-    /// The bar holds the items of this revision.
-    Synced(Attempt),
+    /// The bar holds the items of this revision, with titles and states of this look.
+    Synced(Attempt, Attempt),
 }
 
 impl MenuGuard {
@@ -730,8 +763,15 @@ impl MenuGuard {
         if bar_state(|wait| wait.waits()) { return; }
         let Some(core) = self.core.upgrade() else { return };
         let state = core.state.lock().unwrap();
-        if matches!(self.placed, Placed::Synced(at) if at == state.revision.current()) { return; }
-        let (descriptions, revision, headless) = (state.descriptions.clone(), state.revision.current(), state.presence.headless());
+        let (revision, look) = (state.revision.current(), state.look.current());
+        let restyle = match self.placed {
+            Placed::Synced(at, seen) if at == revision => {
+                if seen == look { return; }
+                true
+            }
+            _ => false,
+        };
+        let (descriptions, headless) = (state.descriptions.clone(), state.presence.headless());
         drop(state);
         let result = validate(&descriptions).and_then(|()| {
             if headless { return Ok(()); }
@@ -753,6 +793,10 @@ impl MenuGuard {
                         Bar::Owned { guard, native } if guard != self.id => (Bar::Owned { guard, native }, Ok(())),
                         // Dropping the `Native` takes its items out.
                         Bar::Owned { .. } | Bar::Free if descriptions.is_empty() => (Bar::Free, Ok(())),
+                        Bar::Owned { native, .. } if restyle => {
+                            native.restyle(&descriptions);
+                            (Bar::Owned { guard: self.id, native }, Ok(()))
+                        }
                         Bar::Owned { mut native, .. } => {
                             let result = native.set(&descriptions, sink);
                             (Bar::Owned { guard: self.id, native }, result)
@@ -770,14 +814,14 @@ impl MenuGuard {
                 })
             }
             #[cfg(not(target_os = "macos"))]
-            { if descriptions.is_empty() { Ok(()) } else { Err(MenuError::Unsupported) } }
+            { let _ = restyle; if descriptions.is_empty() { Ok(()) } else { Err(MenuError::Unsupported) } }
         });
         // The app's labels may have changed with its language since the menus were made.
         #[cfg(target_os = "macos")]
         if !headless && let Some(mtm) = objc2::MainThreadMarker::new() {
             default_macos::relabel(&objc2_app_kit::NSApplication::sharedApplication(mtm));
         }
-        self.placed = Placed::Synced(revision);
+        self.placed = Placed::Synced(revision, look);
         if let Err(error) = result {
             eprintln!("rune: {error}");
             core.state.lock().unwrap().errors.push(error);
