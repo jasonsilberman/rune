@@ -344,11 +344,12 @@ impl Renderer<'_> {
         let head_font = self.head_font();
         let body_font = self.body_font();
         let head_pad = self.head_pad();
-        let build_head = || self.table_row(&t.head, head_maps, t, &cols, widths, head_font, s.table_head_text, head_pad, "columnheader").key("th");
+        let build_head = || self.table_row(&t.head, head_maps, t, &cols, widths, head_font, s.table_head_text, head_pad, "columnheader", false).key("th");
         let rule = |key: String| el().key(key).w_full().h(0.5).fill(s.table_rule).a11y_hidden();
         let row_at = |i: usize, cells: &[Inline]| {
             let rmap = row_maps.get(i).map_or(&[][..], Vec::as_slice);
-            let r = self.table_row(cells, rmap, t, &cols, widths, body_font, s.text, s.table_pad, "cell").key(format!("r{i}"));
+            let arriving = self.streaming && t.open && i + 1 == t.rows.len();
+            let r = self.table_row(cells, rmap, t, &cols, widths, body_font, s.text, s.table_pad, "cell", arriving).key(format!("r{i}"));
             match s.table_row_hover {
                 Some(c) => {
                     let r = r.hover(c);
@@ -534,7 +535,7 @@ impl Renderer<'_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn table_row(&self, cells: &[Inline], maps: &[SpanMap], t: &Table, cols: &Columns, widths: Option<&[f32]>, font: TextStyle, color: Color, [pad_x, pad_y]: [f32; 2], cell_role: &'static str) -> El {
+    fn table_row(&self, cells: &[Inline], maps: &[SpanMap], t: &Table, cols: &Columns, widths: Option<&[f32]>, font: TextStyle, color: Color, [pad_x, pad_y]: [f32; 2], cell_role: &'static str, arriving: bool) -> El {
         let empty = Inline::default();
         let total: f32 = cols.natural.iter().sum();
         let mut r = row().role("row").w_full();
@@ -564,6 +565,11 @@ impl Renderer<'_> {
             }
             if self.wrap_anywhere {
                 cell_text = cell_text.wrap_anywhere();
+            }
+            // A row still streaming in stays on one line: its columns are sized without it, and
+            // wrapping it there would make it taller than it settles, so the table would shrink.
+            if arriving {
+                cell_text = cell_text.nowrap();
             }
             let content = self
                 .with_reveal(self.with_emoji(self.with_math(cell_text, inl, font, color), inl, font))
