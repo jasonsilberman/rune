@@ -434,10 +434,14 @@ pub(crate) fn add_top(mtm: MainThreadMarker, root: &NSMenu, name: &str) -> (Reta
     }
 }
 
-/// Removes a top-level menu its maker no longer uses, unless other items (the standard ones)
-/// still live in it.
+/// Removes a top-level menu Rune made once nothing of the app's or the standard items is left
+/// in it. AppKit's own Enter Full Screen, which it puts in any menu titled View, and separators
+/// don't count.
 pub(crate) fn remove_top_if_empty(root: &NSMenu, top: &NSMenuItem) {
-    if top.submenu().is_none_or(|m| m.numberOfItems() == 0) && root.indexOfItem(top) >= 0 { root.removeItem(top); }
+    let empty = top.submenu().is_none_or(|m| {
+        (0..m.numberOfItems()).filter_map(|i| m.itemAtIndex(i)).all(|i| i.isSeparatorItem() || i.action() == Some(sel!(toggleFullScreen:)))
+    });
+    if empty && root.indexOfItem(top) >= 0 { root.removeItem(top); }
 }
 
 fn top(mtm: MainThreadMarker, root: &NSMenu, name: &str) -> Retained<NSMenu> {
