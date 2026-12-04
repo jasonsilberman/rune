@@ -71,6 +71,8 @@ pub(crate) struct TextInputState {
     pub(in crate::runtime) spell_watch: Option<crate::spell::pause::Watch>,
     /// The caret the last paint drew, and where its blink is (`caret_blink`).
     pub(in crate::runtime) caret_blink: super::caret_blink::Blink,
+    /// `App::system_text_colors`: carets and selections in the platform's colours.
+    pub(crate) system_colors: bool,
     /// Linux's primary selection (`runtime/input/primary_selection.rs`).
     #[cfg(any(target_os = "linux", test))]
     pub(crate) primary: primary_selection::PrimarySelection,
@@ -115,6 +117,7 @@ impl TextInputState {
             field_tap: false,
             spell_watch: None,
             caret_blink: Default::default(),
+            system_colors: false,
             #[cfg(any(target_os = "linux", test))]
             primary: Default::default(),
             paste_request: None,

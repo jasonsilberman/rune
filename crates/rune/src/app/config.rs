@@ -47,6 +47,7 @@ pub(crate) struct RuntimeConfig<S: 'static> {
     pub(crate) on_popup_menu: Option<fn(&mut S, crate::PopupMenuRequest, &mut Tx)>,
     pub(crate) in_window_menus: bool,
     pub(crate) instant_input: bool,
+    pub(crate) system_text_colors: bool,
     pub(crate) modifier_keys: bool,
     pub(crate) media_keys: bool,
     pub(crate) tab_visits_controls: bool,
@@ -86,6 +87,7 @@ impl<S: 'static> Clone for RuntimeConfig<S> {
             on_popup_menu: self.on_popup_menu,
             in_window_menus: self.in_window_menus,
             instant_input: self.instant_input,
+            system_text_colors: self.system_text_colors,
             modifier_keys: self.modifier_keys,
             media_keys: self.media_keys,
             tab_visits_controls: self.tab_visits_controls,
@@ -113,6 +115,7 @@ impl<S: 'static> Default for RuntimeConfig<S> {
             on_popup_menu: None,
             in_window_menus: false,
             instant_input: false,
+            system_text_colors: false,
             modifier_keys: false,
             media_keys: false,
             tab_visits_controls: false,
@@ -186,6 +189,7 @@ impl<S: 'static> Runtime<S> {
             on_popup_menu,
             in_window_menus,
             instant_input,
+            system_text_colors,
             modifier_keys,
             media_keys,
             tab_visits_controls,
@@ -208,6 +212,7 @@ impl<S: 'static> Runtime<S> {
         self.hooks.on_popup_menu = on_popup_menu;
         self.core_mut().host.in_window_menus = in_window_menus;
         self.core_mut().motion.instant_input = instant_input;
+        self.core_mut().edit.system_colors = system_text_colors;
         self.core_mut().configure_core(CoreConfig {
             modifier_keys,
             media_keys,
@@ -278,6 +283,25 @@ impl<S: 'static> crate::App<S> {
     /// ```
     pub fn instant_input(mut self) -> Self {
         self.runtime.instant_input = true;
+        self
+    }
+
+    /// Draw every text field's caret and every text selection in the platform's colours, as a
+    /// native field draws them, whatever colours views ask for with [`El::caret`](crate::El::caret),
+    /// [`El::selection_color`](crate::El::selection_color) or
+    /// [`El::selection_style`](crate::El::selection_style). On macOS the caret takes
+    /// `textInsertionPointColor` and a selection `selectedTextBackgroundColor`, or
+    /// `unemphasizedSelectedTextBackgroundColor` while the window is inactive, with square
+    /// corners; elsewhere macOS's colours for its default blue accent. A caret a view makes
+    /// transparent stays hidden.
+    ///
+    /// ```
+    /// use rune::{App, AppSpec, el};
+    ///
+    /// let _app = App::new(AppSpec::new("demo", (480.0, 320.0), || (), |_, _| el())).system_text_colors();
+    /// ```
+    pub fn system_text_colors(mut self) -> Self {
+        self.runtime.system_text_colors = true;
         self
     }
 

@@ -1,5 +1,6 @@
-//! The user's accent colour and keyboard focus ring colour. macOS reads `controlAccentColor` and
-//! `keyboardFocusIndicatorColor` and follows changes; other platforms use macOS's default blue.
+//! The user's accent colour, keyboard focus ring colour and text colours. macOS reads
+//! `controlAccentColor`, `keyboardFocusIndicatorColor`, `textInsertionPointColor` and the selected
+//! text backgrounds, and follows changes; other platforms use macOS's defaults for its blue.
 
 use crate::Color;
 
@@ -11,6 +12,15 @@ use crate::Color;
 pub struct SystemAccent {
     accent: [Color; 2],
     focus: [Color; 2],
+    text: Option<[TextInk; 2]>,
+}
+
+/// A text field's caret and its selection highlight, while its window is active and while it isn't.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct TextInk {
+    caret: Color,
+    selection: Color,
+    unfocused_selection: Color,
 }
 
 impl SystemAccent {
@@ -24,7 +34,7 @@ impl SystemAccent {
     /// An accent in light and dark, with focus rings in the same colour at 50%, as AppKit draws
     /// them. For tests: `Runtime::set_system_accent(SystemAccent::new(..))`.
     pub const fn new(light: Color, dark: Color) -> SystemAccent {
-        SystemAccent { accent: [light, dark], focus: [half(light), half(dark)] }
+        SystemAccent { accent: [light, dark], focus: [half(light), half(dark)], text: None }
     }
 
     /// The same accent with focus rings in these colours.
@@ -41,6 +51,26 @@ impl SystemAccent {
     pub fn focus(&self, dark: bool) -> Color {
         self.focus[dark as usize]
     }
+
+    /// The text caret's colour for a dark or light appearance: AppKit's `textInsertionPointColor`,
+    /// else the accent.
+    pub fn caret(&self, dark: bool) -> Color {
+        self.text.map_or(self.accent(dark), |t| t[dark as usize].caret)
+    }
+
+    /// The selected text's highlight for a dark or light appearance, in an active window and in an
+    /// inactive one: AppKit's `selectedTextBackgroundColor` and
+    /// `unemphasizedSelectedTextBackgroundColor`, else their values for the default blue accent.
+    pub fn selection(&self, dark: bool) -> crate::SelectionStyle {
+        let ink = self.text.map_or_else(|| default_text_ink(dark), |t| t[dark as usize]);
+        crate::SelectionStyle::new(ink.selection).inactive(ink.unfocused_selection, None)
+    }
+}
+
+fn default_text_ink(dark: bool) -> TextInk {
+    let c = |h: &str| crate::color::hex(h).unwrap_or(Color::TRANSPARENT);
+    let (selection, unfocused) = if dark { ("#3f638b", "#464646") } else { ("#b3d7ff", "#dcdcdc") };
+    TextInk { caret: SystemAccent::DEFAULT.accent(dark), selection: c(selection), unfocused_selection: c(unfocused) }
 }
 
 const fn half(c: Color) -> Color {
@@ -73,7 +103,7 @@ pub(crate) fn watch() {
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 mod mac {
-    use super::SystemAccent;
+    use super::{SystemAccent, TextInk};
     use crate::Color;
     use objc2::{MainThreadMarker, class, msg_send, rc::Retained, runtime::{AnyObject, Bool, Sel}, sel};
     use objc2_foundation::NSString;
@@ -91,11 +121,14 @@ mod mac {
         let resolve = |selector: Sel| ["NSAppearanceNameAqua", "NSAppearanceNameDarkAqua"].map(|name| resolve(selector, name));
         let ([Some(light), Some(dark)], focus) = (resolve(sel!(controlAccentColor)), resolve(sel!(keyboardFocusIndicatorColor)))
         else { return SystemAccent::DEFAULT };
-        let accent = SystemAccent::new(light, dark);
-        match focus {
-            [Some(light), Some(dark)] => accent.with_focus(light, dark),
-            _ => accent,
-        }
+        let mut accent = SystemAccent::new(light, dark);
+        if let [Some(light), Some(dark)] = focus { accent = accent.with_focus(light, dark); }
+        let caret = resolve(sel!(textInsertionPointColor));
+        let selection = resolve(sel!(selectedTextBackgroundColor));
+        let unfocused = resolve(sel!(unemphasizedSelectedTextBackgroundColor));
+        let ink = |i: usize| Some(TextInk { caret: caret[i].unwrap_or(accent.accent[i]), selection: selection[i]?, unfocused_selection: unfocused[i]? });
+        if let (Some(light), Some(dark)) = (ink(0), ink(1)) { accent.text = Some([light, dark]); }
+        accent
     }
 
     /// `NSColor`'s `selector` as `appearance` draws it, in linear sRGB.
@@ -106,6 +139,8 @@ mod mac {
             // SAFETY: main thread; NSColor's class colours and sRGB conversion return
             // autoreleased objects or nil, and the component getters return CGFloat.
             unsafe {
+                let known: Bool = msg_send![class!(NSColor), respondsToSelector: selector];
+                if !known.as_bool() { return; }
                 let color: *mut AnyObject = msg_send![class!(NSColor), performSelector: selector];
                 if color.is_null() { return; }
                 let space: *mut AnyObject = msg_send![class!(NSColorSpace), sRGBColorSpace];
