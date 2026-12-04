@@ -440,7 +440,7 @@ impl Select {
                     .pr(6.0)
                     .gap(8.0)
                     .radius(k.radius.md)
-                    .fill(if self.open || self.state == State::Hover { over(c.hover, c.bg_base) } else { c.bg_base })
+                    .fill(if self.open || self.state == State::Hover { over(c.hover, c.bg_button_neutral) } else { c.bg_button_neutral })
                     .child(
                         row()
                             .key("value")

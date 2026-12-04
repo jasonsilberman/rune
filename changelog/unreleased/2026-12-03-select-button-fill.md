@@ -1,0 +1,1 @@
+- A field `Select`'s trigger takes the neutral button fill (`c.bg_button_neutral`), as an NSPopUpButton looks like a push button, instead of the page's `c.bg_base`.
