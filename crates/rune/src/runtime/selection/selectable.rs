@@ -154,7 +154,7 @@ pub(in crate::runtime) fn push_selection(out: &mut Vec<Instance>, flow: TextFlow
     fill: [f32; 4], s: f32, clip: [f32; 4], fade: [f32; 4], join_from: usize) {
     if flow.is_multi_column() {
         // Multi-column line boxes share y bands across gutters; never bridge them with `extend_run`.
-        push_field_selection(out, flow, a, b, origin, k, fill, s, clip, fade);
+        push_field_selection(out, flow, a, b, origin, k, fill, 2.0 * s, clip, fade);
         return;
     }
     for (bb, _) in flow.range_boxes(a, b, true) {
@@ -169,11 +169,11 @@ pub(in crate::runtime) fn push_selection(out: &mut Vec<Instance>, flow: TextFlow
 /// is the field, not a chip the highlight should stretch to.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::runtime) fn push_field_selection(out: &mut Vec<Instance>, layout: TextFlow<'_>, a: usize, b: usize, origin: [f32; 2], k: f32,
-    fill: [f32; 4], s: f32, clip: [f32; 4], fade: [f32; 4]) {
+    fill: [f32; 4], radius: f32, clip: [f32; 4], fade: [f32; 4]) {
     for (bb, _) in layout.range_boxes(a, b, true) {
         let rect = super::text_marks::pixel_rect(origin, bb, k);
         if !super::visibility::rect_in_clip(rect, clip) { continue; }
-        out.push(rect_inst(rect, fill, 2.0 * s * k, clip, fade));
+        out.push(rect_inst(rect, fill, radius * k, clip, fade));
     }
 }
 

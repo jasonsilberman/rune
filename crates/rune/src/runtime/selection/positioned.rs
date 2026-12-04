@@ -147,7 +147,7 @@ impl RuntimeCore {
         }
 
         if let Some((a, end)) = selectable::range_in(sel_ranges, i) {
-            let (highlight, _) = spec.cold.selection_style.map_or((spec.cold.selection, None), |st| st.pick(focused));
+            let (highlight, _) = self.selection_colors(spec.cold.selection_style, spec.cold.selection, focused);
             let fill = premul(highlight, b.o, srgb);
             let radius = 2.0 * s * tk;
             pt.for_each_range_box(a, end, |r| {

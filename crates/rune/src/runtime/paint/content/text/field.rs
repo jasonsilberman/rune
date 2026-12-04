@@ -138,10 +138,9 @@ impl RuntimeCore {
         }
         if e.focused && !departing {
             let (a, b) = e.range();
-            let (highlight, ink) = inp
-                .selection_style
-                .map_or((inp.selection, None), |st| st.pick(self.caret_window_focused()));
+            let (highlight, ink) = self.selection_colors(inp.selection_style, inp.selection, self.caret_window_focused());
             let hl_premul = premul(highlight, o, srgb);
+            let radius = self.selection_radius(s);
             if a != b && e.preedit().is_none() {
                 let (da, db) = e.display_selection_range(a, b);
                 // An inactive window paints a field's selection in its inactive pair, as a browser does.
@@ -156,7 +155,7 @@ impl RuntimeCore {
                             origin,
                             tk,
                             hl_premul,
-                            s,
+                            radius,
                             clip,
                             fade,
                         );
@@ -183,7 +182,7 @@ impl RuntimeCore {
                                     origin,
                                     tk,
                                     hl_premul,
-                                    s,
+                                    radius,
                                     clip,
                                     fade,
                                 );
@@ -306,10 +305,7 @@ impl RuntimeCore {
         if let Some((a, b)) = selectable::range_in(sel_ranges, i) {
             let (a, b) = n.elided.map_or((a, b), |e| e.range(a, b));
             // `::selection` with a colour recolours the selected glyphs, as a field's does.
-            let (highlight, ink) = spec
-                .cold
-                .selection_style
-                .map_or((spec.cold.selection, None), |st| st.pick(self.caret_window_focused()));
+            let (highlight, ink) = self.selection_colors(spec.cold.selection_style, spec.cold.selection, self.caret_window_focused());
             selectable::push_selection(
                 &mut self.instances,
                 flow,
@@ -365,7 +361,7 @@ impl RuntimeCore {
             };
             match &n.input {
                 Some(inp) => (
-                    if inp.caret_inked { inp.caret } else { color },
+                    self.field_caret_color(if inp.caret_inked { inp.caret } else { color }),
                     crate::runtime::selection::blink::CaretFingerprint::for_input(n.id, &inp.edit),
                     inp.caret_blink && !inp.edit.is_composing(),
                 ),

@@ -79,6 +79,8 @@ pub(crate) struct TextInputState {
     pub(crate) field_tap: bool,
     /// The focused spellchecked field's word at the caret (`spell::pause`).
     pub(in crate::runtime) spell_watch: Option<crate::spell::pause::Watch>,
+    /// `App::system_text_colors`: carets and selections in the platform's colours.
+    pub(crate) system_colors: bool,
     /// Linux's primary selection (`runtime/input/primary_selection.rs`).
     #[cfg(any(target_os = "linux", test))]
     pub(crate) primary: primary_selection::PrimarySelection,
@@ -141,6 +143,7 @@ impl TextInputState {
             ime_reset: false,
             field_tap: false,
             spell_watch: None,
+            system_colors: false,
             #[cfg(any(target_os = "linux", test))]
             primary: Default::default(),
             paste_request: None,
