@@ -520,7 +520,7 @@ impl Renderer {
         }
         if let Some((widths, over)) = fixed {
             let total: f32 = widths.iter().sum();
-            return self.wide_frame(decor, frame.w(total + 2.0 * inset), over);
+            return self.wide_frame(decor.max_w(total + 2.0 * inset), frame.w(total + 2.0 * inset), over);
         }
         if self.scroll_wide {
             // Every column at its natural width, scrolling when the table is wider than the text.
