@@ -22,8 +22,18 @@ pub(crate) enum ImeState {
 /// Phase within a single `keyDown:` -> `interpretKeyEvents:` call.
 #[derive(Debug, Eq, PartialEq, Clone, Copy, Default)]
 enum KeyDownPhase {
+    /// No `keyDown:` is running: an `insertText:` now comes from outside the keyboard (the
+    /// Character Viewer, a click in the accent menu).
     #[default]
-    Idle,
+    Outside,
+
+    /// `interpretKeyEvents:` hasn't called the view back yet. If it never does, the input
+    /// method took the key itself (a repeat while the accent menu is held open, an arrow moving
+    /// through it), and the key goes no further.
+    Unanswered,
+
+    /// The input method called back with text, marked text or a command.
+    Answered,
 
     /// Marked text was committed via `insertText:replacementRange:` during this `keyDown:`.
     /// Stays set even if `unmarkText` or empty `setMarkedText:` subsequently transitions
@@ -36,6 +46,8 @@ enum KeyDownPhase {
 pub(crate) enum InsertTextAction {
     /// Commit the marked text: clear `marked_text`, emit empty `Ime::Preedit`, emit `Ime::Commit`.
     CommitMarked,
+    /// Text inserted outside `keyDown:` without marked text: emit `Ime::Commit`.
+    CommitDirect,
     /// Do not emit an IME event; any follow-up key forwarding is recorded on the state machine.
     None,
 }
@@ -62,7 +74,7 @@ impl MacosIme {
     pub(crate) fn disable(&mut self) -> bool {
         let was_enabled = self.is_enabled();
         self.state = ImeState::Disabled;
-        self.key_down_phase = KeyDownPhase::Idle;
+        self.key_down_phase = KeyDownPhase::Outside;
         self.forward_key_to_app = false;
         was_enabled
     }
@@ -70,7 +82,7 @@ impl MacosIme {
     /// Called at the start of `keyDown:` before `interpretKeyEvents:`.
     /// Returns the `ImeState` prior to `interpretKeyEvents:`.
     pub(crate) fn begin_key_down(&mut self) -> ImeState {
-        self.key_down_phase = KeyDownPhase::Idle;
+        self.key_down_phase = KeyDownPhase::Unanswered;
         self.forward_key_to_app = false;
         self.state
     }
@@ -78,6 +90,7 @@ impl MacosIme {
     /// Called from `setMarkedText:selectedRange:replacementRange:` after updating `marked_text`.
     /// Returns `true` if `Ime::Enabled` should be emitted first.
     pub(crate) fn set_marked_text(&mut self, has_marked_text: bool) -> bool {
+        self.answered();
         let emit_enabled = self.state == ImeState::Disabled;
         if has_marked_text {
             self.state = ImeState::Preedit;
@@ -94,6 +107,7 @@ impl MacosIme {
     /// Called from `unmarkText` after clearing `marked_text`.
     /// Returns `true` if IME was enabled.
     pub(crate) fn unmark_text(&mut self) -> bool {
+        self.answered();
         if self.is_enabled() {
             // Preserve `key_down_phase` across `unmarkText` inside the same `keyDown:`.
             self.state = ImeState::Ground;
@@ -106,6 +120,12 @@ impl MacosIme {
     /// Called from `insertText:replacementRange:` before clearing `marked_text`.
     pub(crate) fn insert_text(&mut self, has_marked_text: bool, text: &str) -> InsertTextAction {
         let is_control = text.chars().next().is_some_and(|c| c.is_control());
+        let outside = self.key_down_phase == KeyDownPhase::Outside;
+        self.answered();
+
+        if outside && !has_marked_text && !text.is_empty() && !is_control {
+            return InsertTextAction::CommitDirect;
+        }
 
         if has_marked_text && self.is_enabled() && !is_control {
             self.state = ImeState::Committed;
@@ -126,6 +146,7 @@ impl MacosIme {
 
     /// Called from `doCommandBySelector:`.
     pub(crate) fn do_command_by_selector(&mut self, has_marked_text: bool, is_noop: bool) {
+        self.answered();
         if self.key_down_phase == KeyDownPhase::Committed && is_noop {
             return;
         }
@@ -138,11 +159,18 @@ impl MacosIme {
         }
     }
 
-    /// Called at the end of `keyDown:` after `interpretKeyEvents:`.
+    fn answered(&mut self) {
+        if matches!(self.key_down_phase, KeyDownPhase::Unanswered) {
+            self.key_down_phase = KeyDownPhase::Answered;
+        }
+    }
+
+    /// Called at the end of `keyDown:`, after `interpretKeyEvents:` when `interpreted`.
     /// Returns `true` if `WindowEvent::KeyboardInput` (Pressed) should be queued.
-    pub(crate) fn finish_key_down(&mut self, old_state: ImeState) -> bool {
+    pub(crate) fn finish_key_down(&mut self, old_state: ImeState, interpreted: bool) -> bool {
         let committed_in_key_down = self.key_down_phase == KeyDownPhase::Committed;
-        self.key_down_phase = KeyDownPhase::Idle;
+        let taken = interpreted && self.key_down_phase == KeyDownPhase::Unanswered;
+        self.key_down_phase = KeyDownPhase::Outside;
         let forward = self.forward_key_to_app;
         self.forward_key_to_app = false;
 
@@ -158,7 +186,7 @@ impl MacosIme {
             _ => committed_in_key_down || old_state != self.state,
         };
 
-        !had_ime_input || forward
+        !taken && (!had_ime_input || forward)
     }
 
     /// Returns `true` if `keyUp:` should emit `WindowEvent::KeyboardInput` (Released).
@@ -198,11 +226,14 @@ mod tests {
         }
 
         fn insert_text(&mut self, text: &str) {
-            let action = self.ime.insert_text(self.has_marked(), text);
-            if action == InsertTextAction::CommitMarked {
-                self.marked.clear();
-                self.events.push("preedit:".to_owned());
-                self.events.push(format!("commit:{text}"));
+            match self.ime.insert_text(self.has_marked(), text) {
+                InsertTextAction::CommitMarked => {
+                    self.marked.clear();
+                    self.events.push("preedit:".to_owned());
+                    self.events.push(format!("commit:{text}"));
+                },
+                InsertTextAction::CommitDirect => self.events.push(format!("commit:{text}")),
+                InsertTextAction::None => {},
             }
         }
 
@@ -216,7 +247,7 @@ mod tests {
             if self.ime.state() == ImeState::Committed {
                 self.marked.clear();
             }
-            if self.ime.finish_key_down(old) {
+            if self.ime.finish_key_down(old, true) {
                 self.events.push(format!("key_down:{label}"));
             }
         }
@@ -468,5 +499,29 @@ mod tests {
         h.key_down("b", |h| h.insert_text("b"));
         h.key_up("b");
         assert_eq!(h.events, vec!["key_down:b", "key_up:b"]);
+    }
+
+    #[test]
+    fn a_key_the_input_method_keeps_goes_no_further() {
+        let mut h = Harness::default();
+        h.key_down("e", |h| h.insert_text("e"));
+        h.key_down("e repeat", |_| {});
+        h.key_down("down arrow", |_| {});
+        assert_eq!(h.events, vec!["key_down:e"]);
+    }
+
+    #[test]
+    fn a_key_never_interpreted_still_goes_to_the_app() {
+        let mut h = Harness::default();
+        let old = h.ime.begin_key_down();
+        assert!(h.ime.finish_key_down(old, false));
+    }
+
+    #[test]
+    fn text_inserted_outside_a_key_press_commits() {
+        let mut h = Harness::default();
+        h.insert_text("😀");
+        h.key_down("2", |h| h.insert_text("é"));
+        assert_eq!(h.events, vec!["commit:😀", "key_down:2"]);
     }
 }
