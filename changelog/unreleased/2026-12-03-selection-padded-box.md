@@ -1,0 +1,1 @@
+- A selection in a single line of text inside a padded box (a message bubble) highlights the text, not the box: only a background at most 8 points taller than the line counts as an inline chip the highlight stretches to.

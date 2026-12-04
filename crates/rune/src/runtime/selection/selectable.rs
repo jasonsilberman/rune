@@ -137,7 +137,7 @@ pub(in crate::runtime) fn push_selection(out: &mut Vec<Instance>, flow: TextFlow
         let rect = super::text_marks::pixel_rect(origin, bb, k);
         if !super::visibility::rect_in_clip(rect, clip) { continue; }
         let radius = 2.0 * s * k;
-        extend_run(out, rect, fill, radius, clip, fade, 40.0 * s * k, join_from);
+        extend_run(out, rect, fill, radius, clip, fade, (40.0 * s * k, CHIP_PAD * s * k), join_from);
     }
 }
 
@@ -153,13 +153,17 @@ pub(in crate::runtime) fn push_field_selection(out: &mut Vec<Instance>, layout: 
     }
 }
 
+/// How much taller than its line an inline chip's background may be, in points: a chip pads its
+/// text by a few points, a padded box around a whole line (a message bubble) by more.
+const CHIP_PAD: f32 = 8.0;
+
 /// Words flowed as separate texts each draw their own highlight. One that starts where a recent
 /// one on the same line ended (or after the little gap a chip's icon and padding leave) joins
 /// it, so a run reads as one rect with no seams, as tall as the line's tallest text. When
 /// something filled was drawn in between (a chip's background), a rect of its own is drawn on
 /// top, reaching back to where the last one ended.
 #[allow(clippy::too_many_arguments)]
-fn extend_run(out: &mut Vec<Instance>, mut rect: [f32; 4], fill: [f32; 4], radius: f32, clip: [f32; 4], fade: [f32; 4], reach: f32, join_from: usize) {
+fn extend_run(out: &mut Vec<Instance>, mut rect: [f32; 4], fill: [f32; 4], radius: f32, clip: [f32; 4], fade: [f32; 4], (reach, chip_pad): (f32, f32), join_from: usize) {
     let from = out.len().saturating_sub(256).max(join_from);
     let found = out[from..].iter().rposition(|i| {
         let gap = rect[0] - (i.rect[0] + i.rect[2]);
@@ -172,7 +176,7 @@ fn extend_run(out: &mut Vec<Instance>, mut rect: [f32; 4], fill: [f32; 4], radiu
         let chip = out[from..].iter().rev().find(|i| {
             let overlap = (i.rect[1] + i.rect[3]).min(rect[1] + rect[3]) - i.rect[1].max(rect[1]);
             i.params[1] == crate::render::KIND_RECT && i.fill != fill && i.fill[3] > 0.0 && i.rect[0] >= rect[0] - reach && i.rect[0] < rect[0]
-                && i.rect[0] + i.rect[2] > rect[0] && i.rect[3] <= 1.8 * rect[3] && overlap > 0.6 * rect[3]
+                && i.rect[0] + i.rect[2] > rect[0] && i.rect[3] <= (1.8 * rect[3]).min(rect[3] + chip_pad) && overlap > 0.6 * rect[3]
         }).map(|i| i.rect);
         if let Some(c) = chip {
             let (top, bottom) = (c[1].min(rect[1]), (c[1] + c[3]).max(rect[1] + rect[3]));
