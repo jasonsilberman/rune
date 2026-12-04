@@ -51,6 +51,7 @@ pub(crate) struct RuntimeConfig<S: 'static> {
     pub(crate) on_popup_menu: Option<fn(&mut S, crate::PopupMenuRequest, &mut Tx)>,
     pub(crate) turn_scope: Option<crate::app::TurnScope<S>>,
     pub(crate) in_window_popup_menus: bool,
+    pub(crate) instant_input: bool,
     pub(crate) modifier_keys: bool,
     pub(crate) media_keys: bool,
     pub(crate) tab_visits_controls: bool,
@@ -102,6 +103,7 @@ impl<S: 'static> Clone for RuntimeConfig<S> {
             on_popup_menu: self.on_popup_menu,
             turn_scope: self.turn_scope,
             in_window_popup_menus: self.in_window_popup_menus,
+            instant_input: self.instant_input,
             modifier_keys: self.modifier_keys,
             media_keys: self.media_keys,
             tab_visits_controls: self.tab_visits_controls,
@@ -139,6 +141,7 @@ impl<S: 'static> Default for RuntimeConfig<S> {
             on_popup_menu: None,
             turn_scope: None,
             in_window_popup_menus: false,
+            instant_input: false,
             modifier_keys: false,
             media_keys: false,
             tab_visits_controls: false,
@@ -255,6 +258,7 @@ impl<S: 'static> Runtime<S> {
             on_popup_menu,
             turn_scope,
             in_window_popup_menus,
+            instant_input,
             modifier_keys,
             media_keys,
             tab_visits_controls,
@@ -290,6 +294,7 @@ impl<S: 'static> Runtime<S> {
         self.hooks.turn_scope = turn_scope;
         self.hooks.panic_fallback = panic_fallback;
         self.hooks.on_panic = on_panic;
+        self.core_mut().motion.instant_input = instant_input;
         self.core_mut().configure_core(CoreConfig {
             in_window_popup_menus,
             modifier_keys,
@@ -371,6 +376,21 @@ impl<S: 'static> crate::App<S> {
         for overlay in &mut self.overlays {
             overlay.inherit_in_window_popup_menus(enabled);
         }
+        self
+    }
+
+    /// Land every commit at once unless a handler asks for motion with [`Tx::animated`]:
+    /// presses, keys and polls change the view in place, with no layout springs, entrance or
+    /// exit fades, as a native app switches pages. Springs an element sets for itself (a
+    /// loop, a hover colour, `El::transition` under `Tx::animated`) still run.
+    ///
+    /// ```
+    /// use rune::{App, AppSpec, el};
+    ///
+    /// let _app = App::new(AppSpec::new("demo", (480.0, 320.0), || (), |_, _| el())).instant_input();
+    /// ```
+    pub fn instant_input(mut self) -> Self {
+        self.runtime.instant_input = true;
         self
     }
 

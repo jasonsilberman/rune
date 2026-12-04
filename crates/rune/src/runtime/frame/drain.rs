@@ -179,6 +179,7 @@ impl RuntimeCore {
                     self.capture_keeps(tx);
                     tx.unprompted = self.motion.motion_needs_cause() && *why & CommitWhy::INPUT == 0 && !tx.asked_motion;
                     if split && tx.unprompted { tx.commit = tx.commit.without_input(); }
+                    if self.motion.instant_input && !tx.asked_motion { tx.commit = tx.commit.instant(); }
                     if routed { *why |= CommitWhy::ROUTE; }
                     if self.commit.dirty { *why |= CommitWhy::DIRTY; }
                     self.commit_for(app, tx, std::mem::take(why));

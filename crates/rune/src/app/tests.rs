@@ -605,3 +605,35 @@ fn clipboard_keep_alive_defaults_to_none_and_updates_worker() {
     let _app = App::new(spec()).clipboard_keep_alive(None);
     assert_eq!(crate::clipboard::keep_alive(), None);
 }
+
+#[test]
+fn instant_input_lands_a_press_at_once_unless_the_handler_asks_for_motion() {
+    #[derive(Default)]
+    struct Wide {
+        wide: bool,
+        animate: bool,
+    }
+    fn view(s: &Wide, _: &mut Cx<Wide>) -> El {
+        crate::el::col().size(400.0, 200.0).child(
+            el().key("bar").h(20.0).w(if s.wide { 300.0 } else { 100.0 }).on_press_tx(|s: &mut Wide, tx: &mut crate::Tx| {
+                s.wide = !s.wide;
+                if s.animate { tx.animated(); }
+            }),
+        )
+    }
+    let width_after_press = |animate: bool| {
+        let mut rt = App::new(AppSpec::new("instant-input", (400.0, 200.0), Wide::default, view))
+            .init(move || Wide { wide: false, animate })
+            .instant_input()
+            .headless_runtime((400.0, 200.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        let (x, y) = rt.find("bar").unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        rt.frame(1.0 / 60.0);
+        rt.presented("bar").unwrap().0[2]
+    };
+    assert_eq!(width_after_press(false), 300.0);
+    assert!(width_after_press(true) < 300.0, "a handler that asks for motion still springs");
+}
