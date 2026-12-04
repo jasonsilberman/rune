@@ -1,0 +1,1 @@
+- macOS: a top-level menu an app set goes away when the app's items leave it, even a View menu that AppKit has given its own Enter Full Screen, so a menu bar set to fewer menus (as after signing out) shows no View menu holding only that item.

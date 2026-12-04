@@ -151,7 +151,9 @@ fn main() {
             (0..menu.numberOfItems()).filter_map(|i| menu.itemAtIndex(i)).find(|i| i.title().to_string() == title).unwrap().keyEquivalent().to_string()
         };
         let (file_top, file) = default_macos::add_top(mtm, &root, "File");
-        let (view_top, _) = default_macos::add_top(mtm, &root, "View");
+        let (view_top, view) = default_macos::add_top(mtm, &root, "View");
+        view.addItem(&NSMenuItem::initWithTitle_action_keyEquivalent(mtm.alloc(), &NSString::from_str("Enter Full Screen"),
+            Some(sel!(toggleFullScreen:)), &NSString::from_str("f")));
         let (help_top, _) = default_macos::add_top(mtm, &root, "Help");
         assert_eq!(&tops(&root)[1..], ["File", "Edit", "View", "Window", "Help"]);
         let close_tab = NSMenuItem::initWithTitle_action_keyEquivalent(mtm.alloc(), &NSString::from_str("Close Tab"),
@@ -169,7 +171,7 @@ fn main() {
         file.removeItem(&paste_plain);
         for top in [&file_top, &view_top, &help_top] { default_macos::remove_top_if_empty(&root, top); }
         default_macos::sync_standard(&app);
-        assert_eq!(&tops(&root)[1..], ["Edit", "Window"]);
+        assert_eq!(&tops(&root)[1..], ["Edit", "Window"], "a View holding only AppKit's Enter Full Screen goes too");
         assert_eq!(key_of(&root, "Window", "Close"), "w", "Close gets ⌘W back");
         // Set before the standard items: the custom item still wins, and its menu, shared
         // with them, outlives it.
