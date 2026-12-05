@@ -56,6 +56,7 @@ pub struct SidebarToggle {
     edge: f32,
     gap: f32,
     in_header: bool,
+    end: f32,
     unread: bool,
     shortcut: Option<&'static str>,
     show_label: Option<&'static str>,
@@ -77,6 +78,7 @@ impl SidebarToggle {
             edge: 12.0,
             gap: 8.0,
             in_header: false,
+            end: 0.0,
             unread: false,
             shortcut: Some(DEFAULT_TOGGLE_SHORTCUT),
             show_label: None,
@@ -110,6 +112,12 @@ impl SidebarToggle {
     /// instead of past the traffic lights, and travels between the two on the sidebar's spring.
     pub fn in_header(mut self) -> Self {
         self.in_header = true;
+        self
+    }
+    /// Points between the button and the sidebar's end padding while it sits in the sidebar's
+    /// title bar row ([`Self::in_header`]), to line it up with a column of the rows below.
+    pub fn end(mut self, points: f32) -> Self {
+        self.end = points.max(0.0);
         self
     }
     /// Marks the button with a dot while the sidebar is closed (unread activity in it).
@@ -433,7 +441,7 @@ impl SplitView {
                     let fade = Curve::tween(DOT_FADE, Easing::EASE_IN_OUT);
                     button = button.child(dot.absolute(side - 5.0, -2.0).opacity(if open { 0.0 } else { 1.0 }).opacity_motion(fade));
                 }
-                let x = if open && t.in_header { s.width() - self.padding[1] - side } else { lights };
+                let x = if open && t.in_header { s.width() - self.padding[1] - t.end - side } else { lights };
                 let mut b = tg(button).key("sidebar-toggle").absolute(x, top + (self.band - side) / 2.0).motion(spring);
                 if let (Some(pk), Some(h)) = (peek, &hover)
                     && !open
@@ -486,7 +494,7 @@ impl SplitView {
             }
             band = band.children(std::mem::take(&mut band_items));
             if in_header {
-                band = band.child(el().key("sidebar-toggle-slot").w(side).ml(t.gap).a11y_hidden());
+                band = band.child(el().key("sidebar-toggle-slot").w(side).ml(t.gap).mr(t.end).a11y_hidden());
             }
             let content = Contents { pad: self.padding, grip: GRIP, slide: peek.is_some(), peek, band: Some(band), hold: pane_hold };
             dock(&d, "sidebar-pane", p, true, content)
