@@ -71,9 +71,12 @@ impl TextEdit {
             || matches!(anchor_blk, Block::Code | Block::Rule)
         {
             self.typing = Typing::Inherited;
-        } else if let Typing::Armed { marks, .. } = &mut self.typing {
-            let bits = self.allowed_marks.unwrap_or(Self::DEFAULT_ALLOWED_MARKS);
-            marks.retain(|m| bits & 1 << m.kind_order() != 0 && !(anchor_blk.is_heading() && *m == Mark::Bold));
+        } else {
+            let bold_heading = self.heading_is_bold(anchor_blk);
+            if let Typing::Armed { marks, .. } = &mut self.typing {
+                let bits = self.allowed_marks.unwrap_or(Self::DEFAULT_ALLOWED_MARKS);
+                marks.retain(|m| bits & 1 << m.kind_order() != 0 && !(bold_heading && *m == Mark::Bold));
+            }
         }
     }
 
@@ -91,9 +94,11 @@ impl TextEdit {
         self.marks.retain(|m| m.start < m.end && m.end <= len);
 
         // Strip all inline marks from `Block::Code` and `Block::Rule` lines, and strip redundant
-        // `Mark::Bold` from `Block::Heading` lines (headings are inherently bold).
-        let has_strip = self.blocks.iter().any(|b| matches!(b, Block::Code | Block::Rule | Block::Heading(_)));
+        // `Mark::Bold` from `Block::Heading` lines (headings are inherently bold) unless the field
+        // keeps it there (`bold_in_headings`).
+        let has_strip = self.blocks.iter().any(|&b| matches!(b, Block::Code | Block::Rule) || self.heading_is_bold(b));
         if has_strip {
+            let heading_bold = !self.bold_in_headings;
             let mut line_start = 0;
             let mut idx = 0;
             let mut strip_all: Vec<Range<usize>> = Vec::new();
@@ -102,7 +107,7 @@ impl TextEdit {
                 if matches!(blk, Block::Code | Block::Rule) {
                     all.push(range.clone());
                     bold.push(range);
-                } else if blk.is_heading() {
+                } else if heading_bold && blk.is_heading() {
                     bold.push(range);
                 }
             };
@@ -272,9 +277,14 @@ impl TextEdit {
         }
     }
 
+    /// Whether `blk` is a heading this field draws bold, so a Bold mark there is redundant.
+    fn heading_is_bold(&self, blk: Block) -> bool {
+        blk.is_heading() && !self.bold_in_headings
+    }
+
     fn selection_all_headings(&self) -> bool {
         let (first, last) = self.selected_line_range();
-        (first..=last).all(|i| self.blocks.get(i).copied().unwrap_or(Block::Paragraph).is_heading())
+        (first..=last).all(|i| self.heading_is_bold(self.blocks.get(i).copied().unwrap_or(Block::Paragraph)))
     }
 
     /// Whether `mark` covers the entire byte range `start..end` (`start < end`).
@@ -282,13 +292,13 @@ impl TextEdit {
         if start >= end {
             return false;
         }
-        if *mark == Mark::Bold && self.blocks.iter().any(|b| b.is_heading()) {
+        if *mark == Mark::Bold && self.blocks.iter().any(|&b| self.heading_is_bold(b)) {
             // Headings are inherently bold, so `start..end` counts as bold when every non-heading
             // line slice within it is covered by `Mark::Bold`.
             let first = self.line_of_byte(start);
             let last = self.line_of_byte(end.saturating_sub(1));
             for idx in first..=last {
-                if self.blocks.get(idx).copied().unwrap_or(Block::Paragraph).is_heading() {
+                if self.heading_is_bold(self.blocks.get(idx).copied().unwrap_or(Block::Paragraph)) {
                     continue;
                 }
                 let lr = self.line_range(idx);
@@ -326,7 +336,7 @@ impl TextEdit {
             } else {
                 self.inherited_marks_at(a)
             };
-            if blk.is_heading() && self.allows_mark(&Mark::Bold) && !out.contains(&Mark::Bold) {
+            if self.heading_is_bold(blk) && self.allows_mark(&Mark::Bold) && !out.contains(&Mark::Bold) {
                 out.insert(0, Mark::Bold);
             }
             return out;
@@ -339,7 +349,7 @@ impl TextEdit {
         }
         if self.allows_mark(&Mark::Bold)
             && !out.contains(&Mark::Bold)
-            && self.blocks.iter().any(|blk| blk.is_heading())
+            && self.blocks.iter().any(|&blk| self.heading_is_bold(blk))
             && self.range_has_mark(a, b, &Mark::Bold)
         {
             out.insert(0, Mark::Bold);
@@ -417,7 +427,7 @@ impl TextEdit {
         }
         let mut active = self.active_marks();
         f(&mut active);
-        if blk.is_heading() {
+        if self.heading_is_bold(blk) {
             active.retain(|m| *m != Mark::Bold);
         }
         self.typing = Typing::Armed { at: (self.anchor, self.focus), marks: active };

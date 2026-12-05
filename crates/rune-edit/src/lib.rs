@@ -188,6 +188,8 @@ pub struct TextEdit {
     /// Typing a Markdown block prefix and a space turns the line into that block
     /// ([`TextEdit::markdown_shortcuts`]).
     shortcuts: bool,
+    /// Headings keep Bold marks as other lines do ([`TextEdit::bold_in_headings`]).
+    bold_in_headings: bool,
 }
 
 impl std::fmt::Debug for TextEdit {
@@ -361,6 +363,7 @@ impl TextEdit {
             plain_map: PlainMapCache::default(),
             byte_order: false,
             shortcuts: false,
+            bold_in_headings: false,
         }
     }
 
@@ -436,6 +439,17 @@ impl TextEdit {
     /// the block. Off by default, so a chat field keeps what was typed.
     pub fn markdown_shortcuts(mut self) -> Self {
         self.shortcuts = true;
+        self
+    }
+
+    /// Bold marks in headings stay marks a person sees and toggles, as on other lines, for a
+    /// document whose headings take their own weight ([`BlockLook`]) and whose storage keeps
+    /// bold inside them. By default a heading counts as bold, so Bold there is dropped as
+    /// redundant and reported active. Set it before the marks ([`Self::set_marks`]): marks a
+    /// field already dropped don't come back.
+    pub fn bold_in_headings(mut self) -> Self {
+        self.bold_in_headings = true;
+        self.sync_invariants();
         self
     }
 

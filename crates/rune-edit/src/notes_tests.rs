@@ -136,3 +136,18 @@ fn a_look_collapses_gaps_aligns_list_text_and_leaves_other_fields_as_they_were()
     assert_eq!(Block::Bullet(0).indent_in(plain), 20.0);
     assert_eq!(Block::Heading(1).heading_look(plain), None);
 }
+
+#[test]
+fn bold_in_headings_keeps_a_heading_s_bold_marks_that_a_plain_field_drops() {
+    let marks = || vec![MarkRange::new(2..6, Mark::Bold)];
+    let plain = TextEdit::from_parts("A bold title", marks(), vec![Block::Heading(1)]);
+    assert!(plain.marks().is_empty());
+    let mut kept = TextEdit::from_parts("A bold title", Vec::new(), vec![Block::Heading(1)]).bold_in_headings();
+    kept.set_marks(marks());
+    assert_eq!(kept.marks(), &marks()[..]);
+    kept.set_caret(0);
+    assert!(!kept.active_marks().contains(&Mark::Bold));
+    kept.set_selection(2, 6);
+    kept.toggle_mark(Mark::Bold);
+    assert!(kept.marks().is_empty());
+}
