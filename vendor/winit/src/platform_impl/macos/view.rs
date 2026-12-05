@@ -7,7 +7,7 @@ use objc2::rc::{Retained, WeakId};
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{declare_class, msg_send_id, mutability, sel, ClassType, DeclaredClass};
 use objc2_app_kit::{
-    NSApplication, NSCursor, NSEvent, NSEventPhase, NSEventType, NSResponder, NSTextInputClient,
+    NSApplication, NSCursor, NSEvent, NSEventModifierFlags, NSEventPhase, NSEventType, NSResponder, NSTextInputClient,
     NSTextInputContext, NSTrackingRectTag, NSView, NSViewFrameDidChangeNotification,
 };
 use objc2_foundation::{
@@ -253,7 +253,9 @@ declare_class!(
             trace_scope!("markedRange");
             let length = self.ivars().marked_text.borrow().length();
             if length > 0 {
-                NSRange::new(0, length)
+                // Rune: where the marked text sits in the text around it.
+                let (_, start) = super::ime_text::document("");
+                NSRange::new(start, length)
             } else {
                 // Documented to return `{NSNotFound, 0}` if there is no marked range.
                 NSRange::new(NSNotFound as NSUInteger, 0)
@@ -264,14 +266,17 @@ declare_class!(
         fn selected_range(&self) -> NSRange {
             trace_scope!("selectedRange");
             // Rune: the app's selection in the text it published, so the input method can
-            // reconvert it.
-            if self.ivars().marked_text.borrow().length() == 0 {
-                if let Some(range) = super::ime_text::TEXT.with_borrow(|t| t.as_ref().map(|(text, sel)| {
-                    let a = super::ime_text::utf16_of(text, sel.start);
-                    NSRange::new(a, super::ime_text::utf16_of(text, sel.end) - a)
-                })) {
-                    return range;
-                }
+            // reconvert it; while composing, the selection inside the marked text.
+            if self.ivars().marked_text.borrow().length() > 0 {
+                let (_, start) = super::ime_text::document("");
+                let (at, len) = super::ime_text::MARKED_SELECTION.get();
+                return NSRange::new(start + at, len);
+            }
+            if let Some(range) = super::ime_text::TEXT.with_borrow(|t| t.as_ref().map(|(text, sel)| {
+                let a = super::ime_text::utf16_of(text, sel.start);
+                NSRange::new(a, super::ime_text::utf16_of(text, sel.end) - a)
+            })) {
+                return range;
             }
             // Documented to return `{NSNotFound, 0}` if there is no selection.
             NSRange::new(NSNotFound as NSUInteger, 0)
@@ -338,6 +343,7 @@ declare_class!(
                 let len = string.length();
                 let location = selected_range.location.min(len);
                 let end = selected_range.end().min(len);
+                super::ime_text::MARKED_SELECTION.set((location, end - location));
                 // Convert the selected range from UTF-16 indices to UTF-8 indices.
                 let sub_string_a = unsafe { string.substringToIndex(location) };
                 let sub_string_b = unsafe { string.substringToIndex(end) };
@@ -368,8 +374,10 @@ declare_class!(
         #[method_id(validAttributesForMarkedText)]
         fn valid_attributes_for_marked_text(&self) -> Retained<NSArray<NSAttributedStringKey>> {
             trace_scope!("validAttributesForMarkedText");
-            // Rune: the underline and clause segments, which carry a composition's clauses.
-            NSArray::from_vec(vec![NSString::from_str("NSUnderline"), NSString::from_str("NSMarkedClauseSegment")])
+            // Rune: the underline and clause segments, which carry a composition's clauses, and
+            // the attributes Chromium lists: Japanese input inserts romaji directly into a
+            // client that lists fewer.
+            NSArray::from_vec(["NSUnderline", "NSUnderlineColor", "NSMarkedClauseSegment", "NSTextInputReplacementRangeAttributeName"].map(NSString::from_str).to_vec())
         }
 
         #[method_id(attributedSubstringForProposedRange:actualRange:)]
@@ -379,9 +387,14 @@ declare_class!(
             actual_range: *mut NSRange,
         ) -> Option<Retained<NSAttributedString>> {
             trace_scope!("attributedSubstringForProposedRange:actualRange:");
-            // Rune: the published text, for reconversion and Look Up.
-            super::ime_text::TEXT.with_borrow(|t| {
-                let (text, _) = t.as_ref()?;
+            // Rune: the published text with any marked text in it, for reconversion and the
+            // input method's context.
+            let marked = self.ivars().marked_text.borrow().string().to_string();
+            let published = super::ime_text::TEXT.with_borrow(Option::is_some);
+            (|| {
+                if !published && marked.is_empty() { return None; }
+                let (text, _) = super::ime_text::document(&marked);
+                let text = &text;
                 let a = super::ime_text::byte_of(text, range.location);
                 let b = super::ime_text::byte_of(text, range.location.saturating_add(range.length));
                 if a >= b { return None; }
@@ -391,13 +404,14 @@ declare_class!(
                     unsafe { *actual_range = NSRange::new(ua, super::ime_text::utf16_of(text, b) - ua) };
                 }
                 Some(NSAttributedString::from_nsstring(&NSString::from_str(&text[a..b])))
-            })
+            })()
         }
 
         #[method(characterIndexForPoint:)]
         fn character_index_for_point(&self, _point: NSPoint) -> NSUInteger {
             trace_scope!("characterIndexForPoint:");
-            0
+            // Rune: no character is known to be there.
+            NSNotFound as NSUInteger
         }
 
         #[method(firstRectForCharacterRange:actualRange:)]
@@ -494,6 +508,10 @@ declare_class!(
 
             // Get the characters from the event.
             let old_ime_state = self.with_ime(MacosIme::begin_key_down);
+            // Rune: `interpretKeyEvents:` answers a ⌘ or Control chord it has no binding for
+            // with nothing; only a plain key it doesn't answer was taken by the input method.
+            let chord = unsafe { event.modifierFlags() }.intersects(NSEventModifierFlags::NSEventModifierFlagCommand | NSEventModifierFlags::NSEventModifierFlagControl);
+            let interpreted = self.ivars().ime_allowed.get() && !chord;
             let event = replace_event(event, self.option_as_alt());
 
             // The `interpretKeyEvents` function might call
@@ -515,7 +533,7 @@ declare_class!(
 
             self.update_modifiers(&event, false);
 
-            if self.with_ime(|ime| ime.finish_key_down(old_ime_state)) {
+            if self.with_ime(|ime| ime.finish_key_down(old_ime_state, interpreted)) {
                 let key_event = create_key_event(&event, true, unsafe { event.isARepeat() });
                 self.queue_event(WindowEvent::KeyboardInput {
                     device_id: DEVICE_ID,

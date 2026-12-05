@@ -7858,3 +7858,199 @@ index 82e71773a..180e3682b 100644
  impl WinitView {
      pub(super) fn new(
          app_delegate: &ApplicationDelegate,
+diff --git a/src/platform_impl/macos/ime_text.rs b/src/platform_impl/macos/ime_text.rs
+index 8725e9637..4469fdfee 100644
+--- a/src/platform_impl/macos/ime_text.rs
++++ b/src/platform_impl/macos/ime_text.rs
+@@ -4,3 +4,3 @@
+ 
+-use std::cell::RefCell;
++use std::cell::{Cell, RefCell};
+ use std::ops::Range;
+@@ -14,2 +14,17 @@ thread_local! {
+     pub(crate) static REPLACEMENT: RefCell<Option<Range<usize>>> = const { RefCell::new(None) };
++    /// The selection inside the marked text, UTF-16 units: `setMarkedText:`'s `selectedRange`.
++    pub(crate) static MARKED_SELECTION: Cell<(usize, usize)> = const { Cell::new((0, 0)) };
++}
++
++/// The text the input method reads, as an `NSTextView` holds it: the published text with
++/// `marked` in place of its selection. And where the marked text starts, in UTF-16 units.
++pub(crate) fn document(marked: &str) -> (String, usize) {
++    TEXT.with_borrow(|t| match t {
++        Some((text, sel)) if marked.is_empty() => (text.clone(), utf16_of(text, sel.start)),
++        Some((text, sel)) => {
++            let (a, b) = (sel.start.min(text.len()), sel.end.min(text.len()).max(sel.start.min(text.len())));
++            (format!("{}{marked}{}", &text[..a], &text[b..]), utf16_of(text, a))
++        },
++        None => (marked.to_owned(), 0),
++    })
+ }
+diff --git a/src/platform_impl/macos/view.rs b/src/platform_impl/macos/view.rs
+index 180e3682b..2e516928e 100644
+--- a/src/platform_impl/macos/view.rs
++++ b/src/platform_impl/macos/view.rs
+@@ -9,3 +9,3 @@ use objc2::{declare_class, msg_send_id, mutability, sel, ClassType, DeclaredClas
+ use objc2_app_kit::{
+-    NSApplication, NSCursor, NSEvent, NSEventPhase, NSEventType, NSResponder, NSTextInputClient,
++    NSApplication, NSCursor, NSEvent, NSEventModifierFlags, NSEventPhase, NSEventType, NSResponder, NSTextInputClient,
+     NSTextInputContext, NSTrackingRectTag, NSView, NSViewFrameDidChangeNotification,
+@@ -255,3 +255,5 @@ declare_class!(
+             if length > 0 {
+-                NSRange::new(0, length)
++                // Rune: where the marked text sits in the text around it.
++                let (_, start) = super::ime_text::document("");
++                NSRange::new(start, length)
+             } else {
+@@ -266,10 +268,13 @@ declare_class!(
+             // Rune: the app's selection in the text it published, so the input method can
+-            // reconvert it.
+-            if self.ivars().marked_text.borrow().length() == 0 {
+-                if let Some(range) = super::ime_text::TEXT.with_borrow(|t| t.as_ref().map(|(text, sel)| {
+-                    let a = super::ime_text::utf16_of(text, sel.start);
+-                    NSRange::new(a, super::ime_text::utf16_of(text, sel.end) - a)
+-                })) {
+-                    return range;
+-                }
++            // reconvert it; while composing, the selection inside the marked text.
++            if self.ivars().marked_text.borrow().length() > 0 {
++                let (_, start) = super::ime_text::document("");
++                let (at, len) = super::ime_text::MARKED_SELECTION.get();
++                return NSRange::new(start + at, len);
++            }
++            if let Some(range) = super::ime_text::TEXT.with_borrow(|t| t.as_ref().map(|(text, sel)| {
++                let a = super::ime_text::utf16_of(text, sel.start);
++                NSRange::new(a, super::ime_text::utf16_of(text, sel.end) - a)
++            })) {
++                return range;
+             }
+@@ -340,2 +345,3 @@ declare_class!(
+                 let end = selected_range.end().min(len);
++                super::ime_text::MARKED_SELECTION.set((location, end - location));
+                 // Convert the selected range from UTF-16 indices to UTF-8 indices.
+@@ -370,4 +376,6 @@ declare_class!(
+             trace_scope!("validAttributesForMarkedText");
+-            // Rune: the underline and clause segments, which carry a composition's clauses.
+-            NSArray::from_vec(vec![NSString::from_str("NSUnderline"), NSString::from_str("NSMarkedClauseSegment")])
++            // Rune: the underline and clause segments, which carry a composition's clauses, and
++            // the attributes Chromium lists: Japanese input inserts romaji directly into a
++            // client that lists fewer.
++            NSArray::from_vec(["NSUnderline", "NSUnderlineColor", "NSMarkedClauseSegment", "NSTextInputReplacementRangeAttributeName"].map(NSString::from_str).to_vec())
+         }
+@@ -381,5 +389,10 @@ declare_class!(
+             trace_scope!("attributedSubstringForProposedRange:actualRange:");
+-            // Rune: the published text, for reconversion and Look Up.
+-            super::ime_text::TEXT.with_borrow(|t| {
+-                let (text, _) = t.as_ref()?;
++            // Rune: the published text with any marked text in it, for reconversion and the
++            // input method's context.
++            let marked = self.ivars().marked_text.borrow().string().to_string();
++            let published = super::ime_text::TEXT.with_borrow(Option::is_some);
++            (|| {
++                if !published && marked.is_empty() { return None; }
++                let (text, _) = super::ime_text::document(&marked);
++                let text = &text;
+                 let a = super::ime_text::byte_of(text, range.location);
+@@ -393,3 +406,3 @@ declare_class!(
+                 Some(NSAttributedString::from_nsstring(&NSString::from_str(&text[a..b])))
+-            })
++            })()
+         }
+@@ -399,3 +412,4 @@ declare_class!(
+             trace_scope!("characterIndexForPoint:");
+-            0
++            // Rune: no character is known to be there.
++            NSNotFound as NSUInteger
+         }
+@@ -496,2 +510,6 @@ declare_class!(
+             let old_ime_state = self.with_ime(MacosIme::begin_key_down);
++            // Rune: `interpretKeyEvents:` answers a ⌘ or Control chord it has no binding for
++            // with nothing; only a plain key it doesn't answer was taken by the input method.
++            let chord = unsafe { event.modifierFlags() }.intersects(NSEventModifierFlags::NSEventModifierFlagCommand | NSEventModifierFlags::NSEventModifierFlagControl);
++            let interpreted = self.ivars().ime_allowed.get() && !chord;
+             let event = replace_event(event, self.option_as_alt());
+@@ -517,3 +535,3 @@ declare_class!(
+ 
+-            if self.with_ime(|ime| ime.finish_key_down(old_ime_state)) {
++            if self.with_ime(|ime| ime.finish_key_down(old_ime_state, interpreted)) {
+                 let key_event = create_key_event(&event, true, unsafe { event.isARepeat() });
+diff --git a/src/platform_impl/macos_ime.rs b/src/platform_impl/macos_ime.rs
+index 42cce8f32..63c58652f 100644
+--- a/src/platform_impl/macos_ime.rs
++++ b/src/platform_impl/macos_ime.rs
+@@ -29,3 +29,9 @@ enum KeyDownPhase {
+ 
+-    /// Inside `keyDown:` -> `interpretKeyEvents:`, before any marked-text commit.
++    /// Inside `keyDown:`, before `interpretKeyEvents:` calls the view back. If it never does,
++    /// the input method took the key itself (a repeat while the press-and-hold accent menu is
++    /// open, an arrow moving through it), and the key goes no further.
++    Unanswered,
++
++    /// Inside `keyDown:` -> `interpretKeyEvents:`, after the input method called back with text,
++    /// marked text or a command, before any marked-text commit.
+     Active,
+@@ -160,3 +166,3 @@ impl MacosIme {
+     pub(crate) fn begin_key_down(&mut self) -> ImeState {
+-        self.key_down_phase = KeyDownPhase::Active;
++        self.key_down_phase = KeyDownPhase::Unanswered;
+         self.forward_key_to_app = false;
+@@ -168,2 +174,3 @@ impl MacosIme {
+     pub(crate) fn set_marked_text(&mut self, has_marked_text: bool) -> bool {
++        self.answered();
+         let emit_enabled = self.state == ImeState::Disabled;
+@@ -184,2 +191,3 @@ impl MacosIme {
+     pub(crate) fn unmark_text(&mut self) -> bool {
++        self.answered();
+         if self.is_enabled() {
+@@ -195,2 +203,3 @@ impl MacosIme {
+     pub(crate) fn insert_text(&mut self, has_marked_text: bool, text: &str) -> InsertTextAction {
++        self.answered();
+         let has_control = text.chars().any(char::is_control);
+@@ -237,2 +246,3 @@ impl MacosIme {
+     pub(crate) fn do_command_by_selector(&mut self, has_marked_text: bool, is_noop: bool) {
++        self.answered();
+         if self.key_down_phase == KeyDownPhase::Committed && is_noop {
+@@ -251,6 +261,13 @@ impl MacosIme {
+ 
+-    /// Called at the end of `keyDown:` after `interpretKeyEvents:`.
++    fn answered(&mut self) {
++        if self.key_down_phase == KeyDownPhase::Unanswered {
++            self.key_down_phase = KeyDownPhase::Active;
++        }
++    }
++
++    /// Called at the end of `keyDown:`, after `interpretKeyEvents:` when `interpreted`.
+     /// Returns `true` if `WindowEvent::KeyboardInput` (Pressed) should be queued.
+-    pub(crate) fn finish_key_down(&mut self, old_state: ImeState) -> bool {
++    pub(crate) fn finish_key_down(&mut self, old_state: ImeState, interpreted: bool) -> bool {
+         let committed_in_key_down = self.key_down_phase == KeyDownPhase::Committed;
++        let taken = interpreted && self.key_down_phase == KeyDownPhase::Unanswered;
+         self.key_down_phase = KeyDownPhase::Idle;
+@@ -271,3 +288,3 @@ impl MacosIme {
+ 
+-        !had_ime_input || forward
++        !taken && (!had_ime_input || forward)
+     }
+@@ -351,3 +368,3 @@ mod tests {
+             }
+-            if self.ime.finish_key_down(old) {
++            if self.ime.finish_key_down(old, true) {
+                 self.events.push(format!("key_down:{label}"));
+@@ -815,2 +832,18 @@ mod tests {
+ 
++    #[test]
++    fn a_key_the_input_method_keeps_goes_no_further() {
++        let mut h = Harness::default();
++        h.key_down("e", |h| h.insert_text("e"));
++        h.key_down("e repeat", |_| {});
++        h.key_down("down arrow", |_| {});
++        assert_eq!(h.events, vec!["key_down:e"]);
++    }
++
++    #[test]
++    fn a_key_never_interpreted_still_goes_to_the_app() {
++        let mut h = Harness::default();
++        let old = h.ime.begin_key_down();
++        assert!(h.ime.finish_key_down(old, false));
++    }
++
+     #[test]

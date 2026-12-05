@@ -151,8 +151,13 @@ fn from_winit_option_as_alt(opt: OptionAsAlt) -> crate::OptionAsAlt {
 
 pub(crate) fn sync(window: &winit::window::Window, text: Option<ImeText>) {
     install();
-    START.set(text.as_ref().map_or(0, |t| t.start));
-    if let Some(view) = view_ptr(window) {
+    let view = view_ptr(window);
+    // A field gives no text while it composes; the input method keeps reading the text the
+    // composition sits in, as an `NSTextView` gives it.
+    // SAFETY: `view` is the window's live `WinitView` on the main thread, which implements
+    // `hasMarkedText`.
+    let composing = text.is_none() && view.is_some_and(|v| unsafe { msg_send![v as *mut AnyObject, hasMarkedText] });
+    if let Some(view) = view {
         let mode = from_winit_option_as_alt(window.option_as_alt());
         OPTION_AS_ALT.with_borrow_mut(|views| {
             if mode == crate::OptionAsAlt::None {
@@ -162,6 +167,8 @@ pub(crate) fn sync(window: &winit::window::Window, text: Option<ImeText>) {
             }
         });
     }
+    if composing { return; }
+    START.set(text.as_ref().map_or(0, |t| t.start));
     winit::platform::macos::set_ime_text(text.map(|t| (t.text.clone(), t.selection.clone())));
 }
 

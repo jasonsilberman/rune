@@ -804,7 +804,7 @@ fn vendored_winit_macos_view_uses_macos_ime_and_clears_marked_text_on_commit() {
         .expect("key_down body");
     assert!(
         key_down_body.contains("MacosIme::begin_key_down")
-            && key_down_body.contains("ime.finish_key_down(old_ime_state)"),
+            && key_down_body.contains("ime.finish_key_down(old_ime_state, interpreted)"),
         "key_down must bracket interpretKeyEvents with begin_key_down / finish_key_down",
     );
 
