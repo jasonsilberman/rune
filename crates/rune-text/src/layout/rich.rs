@@ -16,6 +16,11 @@ pub struct TextInput<'a> {
     pub spans: &'a [Span],
     pub blocks: &'a [Block],
     pub code_block: CodeBlockLayout,
+    /// The field's document metrics for its blocks ([`crate::BlockLook`]), if it sets them.
+    pub look: Option<crate::BlockLook>,
+    /// Paragraph indices (`> 0`) that a soft line break (`Shift+Return`) started, sorted: they
+    /// continue the paragraph before them, so no block gap goes above them.
+    pub soft_breaks: &'a [u32],
     pub pills: &'a [PillChip],
     pub span_boxes: &'a [SpanBoxRun],
     pub inline_boxes: &'a [InlineBoxRun],
@@ -48,7 +53,7 @@ fn keep_cache(cache: bool) -> Keep { if cache { Keep::Cached } else { Keep::Secr
 
 impl<'a> TextInput<'a> {
     pub(crate) fn plain(content: &'a str, spans: &'a [Span], style: TextStyle) -> Self {
-        Self { content, spans, blocks: &[], code_block: CodeBlockLayout::DEFAULT, pills: &[], span_boxes: &[], inline_boxes: &[], line_widgets: &[], no_wrap_ranges: &[], span_styles: &[], element_features: &[], mono_tab_columns: DEFAULT_MONO_TAB_COLUMNS, line_height_mode: LineHeightMode::Relative, text_indent: 0.0, hanging_indent: HangingIndent::None, style, shape_key: None, wrap_anywhere: false, pretty: false, total_fit: false, redacted: false, by_line: false, by_paragraph: false, dir: TextDir::Auto }
+        Self { content, spans, blocks: &[], code_block: CodeBlockLayout::DEFAULT, look: None, soft_breaks: &[], pills: &[], span_boxes: &[], inline_boxes: &[], line_widgets: &[], no_wrap_ranges: &[], span_styles: &[], element_features: &[], mono_tab_columns: DEFAULT_MONO_TAB_COLUMNS, line_height_mode: LineHeightMode::Relative, text_indent: 0.0, hanging_indent: HangingIndent::None, style, shape_key: None, wrap_anywhere: false, pretty: false, total_fit: false, redacted: false, by_line: false, by_paragraph: false, dir: TextDir::Auto }
     }
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn cut(
@@ -66,6 +71,18 @@ impl<'a> TextInput<'a> {
 }
 
 impl TextInput<'_> {
+    /// The field's block metrics: its body size and [`crate::BlockLook`].
+    pub(crate) fn metrics(&self) -> crate::BlockMetrics {
+        crate::BlockMetrics::new(self.style.size, self.look)
+    }
+
+    /// A hash of the block look and the soft breaks, which move paragraphs without reshaping
+    /// them, for keying a whole layout.
+    pub(crate) fn look_key(&self) -> u64 {
+        let breaks = self.soft_breaks.iter().fold(0x9e37_79b9_7f4a_7c15_u64, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
+        self.look.map_or(0, |l| l.key()) ^ if self.soft_breaks.is_empty() { 0 } else { breaks }
+    }
+
     /// The flow a by-paragraph text's paragraphs with no strong character start from: the
     /// element's, left to right when nothing sets one.
     pub(crate) fn plaintext_flow(&self) -> Flow {

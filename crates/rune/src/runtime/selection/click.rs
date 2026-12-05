@@ -25,6 +25,11 @@ pub(in crate::runtime) struct Hit {
     display_cluster: usize,
 }
 
+/// Whether text x `x` on line `line` of `e` falls on that line's to-do check box (its gutter).
+fn on_check_box(e: &crate::edit::TextEdit, line: usize, x: f32, metrics: crate::edit::BlockMetrics) -> bool {
+    matches!(e.blocks().get(line), Some(&gutter @ crate::edit::Block::Check(..)) if (0.0..gutter.indent_in(metrics)).contains(&x))
+}
+
 /// Whether the runtime's held press belongs to a text field.
 #[derive(Default)]
 enum Capture {
@@ -333,7 +338,7 @@ impl RuntimeCore {
             && (!self.edit.input_click.captured()
                 || self.pointer.press_held().is_some_and(|h| !h.moved && h.link.is_some()))
             && self.link_at(i, x, y).is_some();
-        if input_link {
+        if input_link || self.input_check_at(i, x, y) {
             return true;
         }
         inp.on_pill_press.is_some()
@@ -342,6 +347,20 @@ impl RuntimeCore {
             && (self.edit.input_click.dragging_path().is_none()
                 || self.pointer.press_held().is_some_and(|h| !h.moved))
             && self.input_pill_at(i, x, y).is_some()
+    }
+
+    /// Whether window point `(x, y)` is over a to-do check box a click in editable text field `i`
+    /// toggles, when no selection drag or Shift-click would take the press instead.
+    fn input_check_at(&self, i: usize, x: f32, y: f32) -> bool {
+        let n = &self.tree.nodes[i];
+        let (Some(inp), Some(laid)) = (n.input.as_deref(), n.text_layout.as_ref()) else { return false };
+        if n.a11y.disabled || self.kbd.held_mods.shift || self.edit.input_click.dragging_path().is_some() || self.is_node_read_only(i) {
+            return false;
+        }
+        let Some([tx, ty]) = self.input_text_point(i, x, y) else { return false };
+        let metrics = n.text.as_ref().map_or_else(crate::edit::BlockMetrics::default, |t| crate::edit::BlockMetrics::new(t.style.size, t.cold.block_look));
+        let line = inp.edit.line_of_byte(hit(&inp.edit, laid.view(), tx, ty, self.env.scale, inp.single_line).caret);
+        on_check_box(&inp.edit, line, tx, metrics)
     }
 
     /// A mouse press at (x, y) on text field `ji`, down at `down_at`; `second` when it's the
@@ -468,6 +487,9 @@ impl RuntimeCore {
         };
         let single = self.tree.nodes[i].input.as_ref().is_some_and(|inp| inp.single_line);
         let overrides = self.tree.nodes[i].input.as_deref().map(ViewEditOverrides::from_input).unwrap_or_default();
+        let change = self.tree.nodes[i].input.as_ref().and_then(|inp| inp.change.clone());
+        let metrics = self.tree.nodes[i].text.as_ref().map_or_else(crate::edit::BlockMetrics::default, |t| crate::edit::BlockMetrics::new(t.style.size, t.cold.block_look));
+        let read_only = self.is_node_read_only(i);
         let layout = self.tree.nodes[i].text_layout.clone();
         let point = self.input_text_point(i, x, y);
         let s = self.env.scale;
@@ -484,7 +506,7 @@ impl RuntimeCore {
                 // does, then puts the caret where it landed: the layout it hits already shows
                 // the composition in place.
                 self.finish_field_composition(app, one);
-                let changed_sel = {
+                let (changed_sel, checked) = {
                     let e = access(app.states());
                     e.set_single_line(single);
                     e.break_history_group();
@@ -495,11 +517,16 @@ impl RuntimeCore {
                         return true;
                     }
                     let before = e.carets();
+                    let mut checked = false;
                     {
                         let mut e = EditOverrideGuard::new(e, overrides);
                         if let (Some(l), Some([tx, ty])) = (layout, point) {
                             let h = hit(&e, l.view(), tx, ty, s, single);
-                            if shift {
+                            let line = e.line_of_byte(h.caret);
+                            if clicks == 1 && !shift && !read_only && on_check_box(&e, line, tx, metrics) {
+                                e.toggle_check(line);
+                                checked = true;
+                            } else if shift {
                                 let anchor = e.anchor;
                                 self.edit.input_click.unit = Unit::Char;
                                 self.edit.input_click.origin = (anchor, anchor);
@@ -527,8 +554,17 @@ impl RuntimeCore {
                             }
                         }
                     }
-                    e.carets() != before
+                    (e.carets() != before, checked)
                 };
+                if checked {
+                    self.edit.clear_input_click();
+                    if let Some(change) = change {
+                        change(app.states(), one);
+                        access(app.states()).mark_edited();
+                    }
+                    one.commit = one.commit.instant();
+                    return true;
+                }
                 if changed_sel && let Some(selection_change) = selection_change {
                     selection_change(app.states(), one);
                 }

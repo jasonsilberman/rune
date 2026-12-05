@@ -131,16 +131,16 @@ fn apply_parley_indent(layout: &mut Layout<Ink>, first_indent: f32, hanging: &Re
 /// Breaks a shaped `layout` at `max_width` again and aligns its lines, as
 /// [`TextSystem::layout_keyed`] breaks the layouts it shapes.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn rebreak(layout: &mut Layout<Ink>, text: &str, blocks: &[crate::Block], code_block: crate::CodeBlockLayout, text_indent: f32, hanging_indent: HangingIndent, font_size: f32, scale: f32, max_width: Option<f32>, wrap_anywhere: bool, align: Alignment) {
-    rebreak_at_y(layout, text, blocks, code_block, text_indent, hanging_indent, font_size, scale, max_width, wrap_anywhere, align, 0.0);
+pub(crate) fn rebreak(layout: &mut Layout<Ink>, text: &str, blocks: &[crate::Block], code_block: crate::CodeBlockLayout, text_indent: f32, hanging_indent: HangingIndent, m: crate::BlockMetrics, scale: f32, max_width: Option<f32>, wrap_anywhere: bool, align: Alignment) {
+    rebreak_at_y(layout, text, blocks, code_block, text_indent, hanging_indent, m, scale, max_width, wrap_anywhere, align, 0.0);
 }
 
 /// [`rebreak`] starting at fractional vertical pixel phase `y_frac` (`y - y.floor()`), so a
 /// wrapped paragraph in a [`ParagraphLayout`](super::ParagraphLayout) quantizes each sub-line's
 /// `y` identically to [`Layout`](parley::Layout)'s accumulated `line_y`.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn rebreak_at_y(layout: &mut Layout<Ink>, text: &str, blocks: &[crate::Block], code_block: crate::CodeBlockLayout, text_indent: f32, hanging_indent: HangingIndent, font_size: f32, scale: f32, max_width: Option<f32>, wrap_anywhere: bool, align: Alignment, y_frac: f64) {
-    rebreak_at_y_with_gaps(layout, text, blocks, code_block, text_indent, hanging_indent, font_size, scale, max_width, wrap_anywhere, align, y_frac, &[]);
+pub(crate) fn rebreak_at_y(layout: &mut Layout<Ink>, text: &str, blocks: &[crate::Block], code_block: crate::CodeBlockLayout, text_indent: f32, hanging_indent: HangingIndent, m: crate::BlockMetrics, scale: f32, max_width: Option<f32>, wrap_anywhere: bool, align: Alignment, y_frac: f64) {
+    rebreak_at_y_with_gaps(layout, text, blocks, code_block, text_indent, hanging_indent, m, scale, max_width, wrap_anywhere, align, y_frac, &[]);
 }
 
 /// [`rebreak_at_y`] with extra vertical gaps (sorted `(visual_line_index, gap_px)`) inserted
@@ -153,7 +153,7 @@ pub(crate) fn rebreak_at_y_with_gaps(
     code_block: crate::CodeBlockLayout,
     text_indent: f32,
     hanging_indent: HangingIndent,
-    font_size: f32,
+    m: crate::BlockMetrics,
     scale: f32,
     max_width: Option<f32>,
     wrap_anywhere: bool,
@@ -162,13 +162,13 @@ pub(crate) fn rebreak_at_y_with_gaps(
     line_gaps: &[(usize, f64)],
 ) {
     let indent = indent_px(text_indent, scale);
-    let hanging = resolve_hanging(layout, text, blocks, code_block, indent, hanging_indent, font_size, scale, max_width);
+    let hanging = resolve_hanging(layout, text, blocks, code_block, indent, hanging_indent, m, scale, max_width);
     let parley_hanging = apply_parley_indent(layout, indent, &hanging);
     let need_capped = blocks.iter().any(|&b| b != crate::Block::Paragraph)
         || layout.inline_boxes().next().is_some()
         || (!hanging.is_none() && !parley_hanging);
     if need_capped {
-        break_lines_with_blocks_at(layout, blocks, code_block, indent, &hanging, parley_hanging, font_size, scale, max_width, wrap_anywhere, CapsMap::default(), y_frac, line_gaps);
+        break_lines_with_blocks_at(layout, blocks, code_block, indent, &hanging, parley_hanging, m, scale, max_width, wrap_anywhere, CapsMap::default(), y_frac, line_gaps);
     } else if y_frac == 0.0 && line_gaps.is_empty() {
         layout.break_all_lines(max_width);
     } else if line_gaps.is_empty() {
@@ -222,39 +222,39 @@ fn advance_line_gap(
 /// (`fit`: its spaces' narrowing in device px, see [`super::justify`]) breaks where the
 /// solver puts each line instead.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn break_new(layout: &mut Layout<Ink>, text: &str, blocks: &[crate::Block], code_block: crate::CodeBlockLayout, text_indent: f32, hanging_indent: HangingIndent, indented: bool, font_size: f32, scale: f32, max_width: Option<f32>, wrap_anywhere: bool, pretty: bool, no_wrap_ranges: &[(usize, usize)], fit: Option<f32>) {
+pub(crate) fn break_new(layout: &mut Layout<Ink>, text: &str, blocks: &[crate::Block], code_block: crate::CodeBlockLayout, text_indent: f32, hanging_indent: HangingIndent, indented: bool, m: crate::BlockMetrics, scale: f32, max_width: Option<f32>, wrap_anywhere: bool, pretty: bool, no_wrap_ranges: &[(usize, usize)], fit: Option<f32>) {
     let indent = indent_px(text_indent, scale);
-    let hanging = resolve_hanging(layout, text, blocks, code_block, indent, hanging_indent, font_size, scale, max_width);
+    let hanging = resolve_hanging(layout, text, blocks, code_block, indent, hanging_indent, m, scale, max_width);
     let parley_hanging = apply_parley_indent(layout, indent, &hanging);
     if let Some(base) = fit {
         let mut rooms = Vec::new();
-        break_lines_capped(layout, blocks, code_block, indent, &hanging, parley_hanging, font_size, scale, max_width, &CapsMap::default(), &mut rooms, 0.0, &[]);
+        break_lines_capped(layout, blocks, code_block, indent, &hanging, parley_hanging, m, scale, max_width, &CapsMap::default(), &mut rooms, 0.0, &[]);
         let rooms: FxHashMap<(usize, usize), f32> = rooms.into_iter().collect();
         let room = |para: usize, first: bool| {
             let r = rooms.get(&(para, usize::from(!first))).or_else(|| rooms.get(&(para, 0)))?;
             (max_width.is_some() && *r < f32::MAX).then_some(*r)
         };
         let caps = CapsMap::from_fit(super::justify::plan(layout, text, no_wrap_ranges, base, room));
-        break_lines_with_blocks(layout, blocks, code_block, indent, &hanging, parley_hanging, font_size, scale, max_width, wrap_anywhere, caps);
+        break_lines_with_blocks(layout, blocks, code_block, indent, &hanging, parley_hanging, m, scale, max_width, wrap_anywhere, caps);
         return;
     }
     if indented || (!hanging.is_none() && !parley_hanging) {
-        break_lines_with_blocks(layout, blocks, code_block, indent, &hanging, parley_hanging, font_size, scale, max_width, wrap_anywhere, CapsMap::default());
+        break_lines_with_blocks(layout, blocks, code_block, indent, &hanging, parley_hanging, m, scale, max_width, wrap_anywhere, CapsMap::default());
         // Pills (a link's icon, a mention's chip) wrap prettily too, as their inline boxes do in
         // Chromium; indented blocks (lists, quotes, code) keep the greedy lines.
         if let (true, Some(width)) = (pretty && blocks.iter().all(|&b| b == crate::Block::Paragraph), max_width) {
-            let caps = CapsMap::from_pretty(super::pretty::caps(layout, text, no_wrap_ranges, font_size, scale, width));
+            let caps = CapsMap::from_pretty(super::pretty::caps(layout, text, no_wrap_ranges, m.size, scale, width));
             if !caps.is_empty() {
-                break_lines_with_blocks(layout, blocks, code_block, indent, &hanging, parley_hanging, font_size, scale, max_width, wrap_anywhere, caps);
+                break_lines_with_blocks(layout, blocks, code_block, indent, &hanging, parley_hanging, m, scale, max_width, wrap_anywhere, caps);
             }
         }
         return;
     }
     layout.break_all_lines(max_width);
     if let (true, Some(width)) = (pretty, max_width) {
-        let caps = CapsMap::from_pretty(super::pretty::caps(layout, text, no_wrap_ranges, font_size, scale, width));
+        let caps = CapsMap::from_pretty(super::pretty::caps(layout, text, no_wrap_ranges, m.size, scale, width));
         if !caps.is_empty() {
-            break_lines_capped(layout, &[], crate::CodeBlockLayout::DEFAULT, indent, &hanging, parley_hanging, font_size, scale, max_width, &caps, &mut Vec::new(), 0.0, &[]);
+            break_lines_capped(layout, &[], crate::CodeBlockLayout::DEFAULT, indent, &hanging, parley_hanging, m, scale, max_width, &caps, &mut Vec::new(), 0.0, &[]);
         }
     }
 }
@@ -270,13 +270,13 @@ fn break_lines_with_blocks(
     first_indent: f32,
     hanging: &ResolvedHanging,
     parley_hanging: bool,
-    font_size: f32,
+    m: crate::BlockMetrics,
     scale: f32,
     max_width: Option<f32>,
     wrap_anywhere: bool,
     caps: CapsMap,
 ) {
-    break_lines_with_blocks_at(layout, blocks, code_block, first_indent, hanging, parley_hanging, font_size, scale, max_width, wrap_anywhere, caps, 0.0, &[]);
+    break_lines_with_blocks_at(layout, blocks, code_block, first_indent, hanging, parley_hanging, m, scale, max_width, wrap_anywhere, caps, 0.0, &[]);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -287,7 +287,7 @@ fn break_lines_with_blocks_at(
     first_indent: f32,
     hanging: &ResolvedHanging,
     parley_hanging: bool,
-    font_size: f32,
+    m: crate::BlockMetrics,
     scale: f32,
     max_width: Option<f32>,
     wrap_anywhere: bool,
@@ -310,7 +310,7 @@ fn break_lines_with_blocks_at(
     let mut lines_meta = Vec::new();
     for _ in 0..=4 * (pills + span_boxes) {
         count_line_break_pass();
-        break_lines_capped(layout, blocks, code_block, first_indent, hanging, parley_hanging, font_size, scale, max_width, &caps, &mut lines_meta, y_frac, line_gaps);
+        break_lines_capped(layout, blocks, code_block, first_indent, hanging, parley_hanging, m, scale, max_width, &caps, &mut lines_meta, y_frac, line_gaps);
         if max_width.is_none() || (pills == 0 && span_boxes == 0) || !collect_misplaced_pills(layout, &box_meta, &lines_meta, wrap_anywhere, &mut caps) {
             return;
         }
@@ -328,7 +328,7 @@ fn break_lines_capped(
     first_indent: f32,
     hanging: &ResolvedHanging,
     parley_hanging: bool,
-    font_size: f32,
+    m: crate::BlockMetrics,
     scale: f32,
     max_width: Option<f32>,
     caps: &CapsMap,
@@ -356,7 +356,7 @@ fn break_lines_capped(
         } else {
             0
         };
-        let [indent, right_pad] = blk.pad_px_with(font_size, scale, code_block, digits);
+        let [indent, right_pad] = blk.pad_px_with(m, scale, code_block, digits);
         let key = (para_idx, line_in_para);
         let (parley_indent, extra_hang) = if parley_hanging {
             (if line_in_para > 0 { hanging.for_para(para_idx) } else { 0.0 }, 0.0)

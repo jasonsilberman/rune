@@ -95,6 +95,10 @@ pub use keys::fold;
 #[doc(hidden)]
 pub use keys::held;
 pub use model::Block;
+pub use model::BlockLook;
+pub use model::BlockMetrics;
+pub use model::HeadingLook;
+pub use model::LOOK_HEADING_LEVELS;
 pub use model::CodeBlockStyle;
 pub use model::MAX_HEADING_LEVEL;
 pub use model::MAX_LIST_LEVEL;
@@ -181,6 +185,9 @@ pub struct TextEdit {
     plain_map: PlainMapCache,
     /// Strict left-to-right byte-order drawing, bypassing UAX #9 bidi reordering.
     byte_order: bool,
+    /// Typing a Markdown block prefix and a space turns the line into that block
+    /// ([`TextEdit::markdown_shortcuts`]).
+    shortcuts: bool,
 }
 
 impl std::fmt::Debug for TextEdit {
@@ -353,6 +360,7 @@ impl TextEdit {
             replacements: Vec::new(),
             plain_map: PlainMapCache::default(),
             byte_order: false,
+            shortcuts: false,
         }
     }
 
@@ -420,6 +428,15 @@ impl TextEdit {
 
     pub fn is_rich(&self) -> bool {
         self.rich
+    }
+
+    /// Markdown block shortcuts, as a notes app has: at the start of a line, `# `, `## ` and
+    /// `### ` make a heading, `- ` or `* ` a bullet, `1. ` a numbered item, `> ` a quote, and
+    /// `[] `, `[ ] `, `- [ ] ` or `[x] ` a checklist item. The prefix goes and the line takes
+    /// the block. Off by default, so a chat field keeps what was typed.
+    pub fn markdown_shortcuts(mut self) -> Self {
+        self.shortcuts = true;
+        self
     }
 
     /// Whether plain `Home` and `End` (and `Shift+Home` / `Shift+End`) move to the current visual
@@ -793,6 +810,8 @@ impl TextEdit {
 mod color_tests;
 #[cfg(test)]
 mod heading_rule_tests;
+#[cfg(test)]
+mod notes_tests;
 #[cfg(test)]
 mod max_len_tests;
 #[cfg(test)]

@@ -149,6 +149,7 @@ impl TextEdit {
                             self.multi_insert(&s, kind, EditOrigin::User);
                         } else {
                             self.replace(self.range(), &s, kind);
+                            if &*s == " " { self.expand_markdown_shortcut(); }
                         }
                     }
                 }
@@ -200,6 +201,8 @@ impl TextEdit {
                             }
                             // A heading's Return starts a paragraph whether or not it is empty;
                             // an empty one leaves the heading.
+                            Block::Check(..) if empty => self.set_block(Block::Paragraph),
+                            Block::Check(_, level) => self.insert_newline(Block::Check(false, level), false),
                             Block::Heading(_) if empty => self.set_block(Block::Paragraph),
                             Block::Heading(_) => self.insert_newline(Block::Paragraph, false),
                             Block::Rule => self.insert_newline(Block::Paragraph, false),
@@ -241,7 +244,7 @@ impl TextEdit {
                     let is_soft = self.soft_breaks.binary_search(&(line_idx as u32)).is_ok();
                     if !line && !word && a == line_range.start && !is_soft && blk != Block::Paragraph {
                         match blk {
-                            Block::Bullet(lvl) | Block::Numbered(lvl) => {
+                            Block::Bullet(lvl) | Block::Numbered(lvl) | Block::Check(_, lvl) => {
                                 if lvl > 0 {
                                     self.set_block(blk.with_level(lvl - 1));
                                 } else {

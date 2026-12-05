@@ -33,7 +33,10 @@ pub(in crate::runtime) fn emit_block_decorations(
     let &TextPaint {
         spec, layout, origin, still_origin, x: (x0, x1), s, tk, raster, scale_motion, glide, color: text_color, o, srgb, clip, fade,
     } = paint;
-    use crate::edit::{Block, MAX_LIST_LEVEL};
+    use crate::edit::{Block, BlockMetrics, MAX_LIST_LEVEL};
+    let metrics = BlockMetrics::new(spec.style.size, spec.cold.block_look);
+    let bullet_gap = (Block::marker_gap(metrics) * s).round();
+    let number_gap = metrics.look.map_or((5.0 * s).round(), |l| (l.marker_gap * s).round());
     let line_h_default = spec.style.line_px() * s * tk;
     let box_w = (x1 - x0).max(layout.full_width() * tk).max(40.0 * s * tk);
     let mut para_idx = 0usize;
@@ -139,7 +142,7 @@ pub(in crate::runtime) fn emit_block_decorations(
                     }
                     list_counts[l] = 0;
                     if !is_soft {
-                        let indent = (blk.indent_pt(spec.style.size) * s).round();
+                        let indent = (blk.indent_in(metrics) * s).round();
                         markers.push((indent, baseline, blk, 0));
                     }
                 }
@@ -150,8 +153,15 @@ pub(in crate::runtime) fn emit_block_decorations(
                     }
                     if !is_soft {
                         list_counts[l] += 1;
-                        let indent = (blk.indent_pt(spec.style.size) * s).round();
+                        let indent = (blk.indent_in(metrics) * s).round();
                         markers.push((indent, baseline, blk, list_counts[l]));
+                    }
+                }
+                Block::Check(..) => {
+                    if !is_soft {
+                        list_counts = [0; (MAX_LIST_LEVEL as usize) + 1];
+                        let indent = (blk.indent_in(metrics) * s).round();
+                        markers.push((indent, baseline, blk, 0));
                     }
                 }
                 Block::Paragraph | Block::Quote | Block::Code | Block::Heading(_) | Block::Rule => {
@@ -183,11 +193,11 @@ pub(in crate::runtime) fn emit_block_decorations(
             }
             Block::Quote => quote_run = Some((top, bot)),
             Block::Bullet(_) => {
-                let indent = (blk.indent_pt(spec.style.size) * s).round();
+                let indent = (blk.indent_in(metrics) * s).round();
                 markers.push((indent, baseline, blk, 0));
             }
             Block::Numbered(_) => {
-                let indent = (blk.indent_pt(spec.style.size) * s).round();
+                let indent = (blk.indent_in(metrics) * s).round();
                 markers.push((indent, baseline, blk, 1));
             }
             Block::Rule => {
@@ -201,6 +211,10 @@ pub(in crate::runtime) fn emit_block_decorations(
                     clip,
                     fade,
                 ));
+            }
+            Block::Check(..) => {
+                let indent = (blk.indent_in(metrics) * s).round();
+                markers.push((indent, baseline, blk, 0));
             }
             Block::Paragraph | Block::Heading(_) => {}
         }
@@ -272,7 +286,7 @@ pub(in crate::runtime) fn emit_block_decorations(
             match blk {
                 Block::Bullet(lvl) => {
                     let d = if tk == 1.0 { (4.5 * s).round().max(3.0) } else { (4.5 * s * tk).max(3.0 * tk) };
-                    let cx = origin[0] + (indent_px - (7.0 * s).round()) * tk - d;
+                    let cx = origin[0] + (indent_px - bullet_gap) * tk - d;
                     let cy = baseline_y - 0.34 * spec.style.size * s * tk - d * 0.5;
                     let (cx, cy) = if tk == 1.0 { (cx.round(), cy.round()) } else { (cx, cy) };
                     let radius = if lvl >= 2 { 1.0 * s * tk } else { d * 0.5 };
@@ -284,13 +298,13 @@ pub(in crate::runtime) fn emit_block_decorations(
                     let ml = text_sys.layout_rich(&label, &[], spec.style, s, None);
                     let mw = ml.full_width();
                     let m_base = ml.lines().next().map_or(spec.style.size * 0.8 * s, |l| l.metrics().baseline);
-                    let mx = origin[0] + (indent_px - (5.0 * s).round() - mw) * tk;
+                    let mx = origin[0] + (indent_px - number_gap - mw) * tk;
                     let my = baseline_y - m_base * tk;
                     let m_origin = if tk == 1.0 { [mx.round(), my.round()] } else { [mx, my] };
                     let m_r_origin = match (scale_motion, still_origin) {
                         (ScaleMotion::Still, _) => m_origin,
                         (ScaleMotion::Moving, Some(so)) if tk > 1e-4 => {
-                            let sx = so[0] + (indent_px - (5.0 * s).round() - mw) * raster;
+                            let sx = so[0] + (indent_px - number_gap - mw) * raster;
                             let sy = so[1] + (baseline_y - origin[1]) * (raster / tk) - m_base * raster;
                             if (raster - 1.0).abs() <= 1e-5 { [sx.round(), sy.round()] } else { [sx, sy] }
                         }
@@ -308,10 +322,59 @@ pub(in crate::runtime) fn emit_block_decorations(
                         );
                     }
                 }
+                Block::Check(done, _) => {
+                    let [x, y, d] = check_box(metrics, s, tk, origin[0], indent_px, baseline_y);
+                    let (x, y) = (x + glide[0], y + glide[1]);
+                    let ring = (1.25 * s * tk).max(1.0);
+                    let look = spec.cold.block_look;
+                    let accent = premul(look.and_then(|l| l.check_fill).unwrap_or(spec.rich_style().link), o, srgb);
+                    let edge = look.and_then(|l| l.check_ring).map_or(mc, |c| premul(c, o, srgb));
+                    instances.push(Instance {
+                        rect: [x, y, d, d],
+                        radii: [d * 0.5; 4],
+                        fill: if done { accent } else { [0.0; 4] },
+                        border: if done { accent } else { edge },
+                        params: [ring, KIND_RECT, 0.0, 1.0],
+                        uv: [0.0; 4],
+                        clip,
+                        fade: crate::render::pack_fade(fade, clip, clip),
+                    });
+                    if done {
+                        let tick = premul(look.and_then(|l| l.check_tick).unwrap_or(Color::WHITE), o, srgb);
+                        let at = |u: f32, v: f32| [x + u * d, y + v * d];
+                        let hw = (0.9 * s * tk).max(0.75);
+                        for (a, b) in [(at(0.28, 0.52), at(0.44, 0.67)), (at(0.44, 0.67), at(0.73, 0.35))] {
+                            let pad = hw + 1.0;
+                            let (x0, y0) = (a[0].min(b[0]) - pad, a[1].min(b[1]) - pad);
+                            instances.push(Instance {
+                                rect: [x0, y0, a[0].max(b[0]) + pad - x0, a[1].max(b[1]) + pad - y0],
+                                radii: [a[0], a[1], b[0], b[1]],
+                                fill: tick,
+                                border: [0.0; 4],
+                                params: [hw, KIND_SEGMENT, 1.0, 1.0],
+                                uv: [0.0; 4],
+                                clip,
+                                fade: crate::render::pack_fade(fade, clip, clip),
+                            });
+                        }
+                    }
+                }
                 _ => {}
             }
         }
     }
+}
+
+/// A [`Block::Check`](crate::edit::Block::Check) item's checkbox `[x, y, diameter]` in device
+/// px, for a body of `m.size` points at `s` device px a point and `tk` zoom: a circle in the
+/// list gutter, right of `origin_x` by the item's indent less the marker gap, centred on the
+/// x-height above `baseline`. Painting and the press that toggles it share it.
+pub(in crate::runtime) fn check_box(m: crate::edit::BlockMetrics, s: f32, tk: f32, origin_x: f32, indent_px: f32, baseline: f32) -> [f32; 3] {
+    let size = m.size;
+    let d = (m.look.map_or(size * 1.05, |l| l.check_size) * s).round().max(10.0) * tk;
+    let x = origin_x + (indent_px - (crate::edit::Block::marker_gap(m) * s).round()) * tk - d;
+    let y = baseline - 0.34 * size * s * tk - d * 0.5;
+    if tk == 1.0 { [x.round(), y.round(), d] } else { [x, y, d] }
 }
 
 /// Full-width line background fills and left bars ([`El::line_fills`]) under glyphs.
@@ -357,6 +420,48 @@ pub(in crate::runtime) fn emit_line_fills(instances: &mut Vec<Instance>, fills: 
                 fade,
             ));
         }
+    }
+}
+
+/// Field `n`'s [`El::presence`](crate::El::presence) carets in device px with their colours,
+/// placed as [`input_caret`] places the field's own: at each one's `end`, moved past an open
+/// composition. A single-line or masked field shows none.
+pub(in crate::runtime) fn presence_carets(n: &Node, r: [f32; 4], scale: f32, s: f32) -> Vec<([f32; 4], Color)> {
+    let (Some(spec), Some(laid), Some(input)) = (n.text.as_ref(), n.text_layout.as_ref(), n.input.as_ref()) else { return Vec::new() };
+    let e = &input.edit;
+    if input.presence.is_empty() || input.single_line || e.is_masked() {
+        return Vec::new();
+    }
+    let layout = laid.view();
+    let ins = n.inset.map(|v| v * scale * s);
+    let x = text_x(spec, r[0] + ins[0], r[2] - ins[2], text_width(layout.full_width() * scale), layout.flow());
+    let y = text_y(spec, r[1] + ins[1], r[3] - ins[3], text_height(spec, layout, s) * scale);
+    let open = e.preedit().map(|(p, _)| (e.range().0, p.len()));
+    input
+        .presence
+        .iter()
+        .map(|p| {
+            let at = e.text.floor_char_boundary(p.end.min(e.text.len()));
+            let shown = match open {
+                Some((from, len)) if at >= from => e.display_index(at) + len,
+                _ => e.display_index(at),
+            }
+            .min(spec.content.len());
+            let bb = layout.caret(shown, parley::Affinity::Downstream, 1.5 * s);
+            let h = (if bb.y1 > bb.y0 { (bb.y1 - bb.y0) as f32 } else { spec.style.line_px() * s }) * scale;
+            let (cx, cy) = (x + bb.x0 as f32 * scale, y + bb.y0 as f32 * scale);
+            ([cx.round(), cy, (2.0 * s * scale).round().max(1.0), h], p.color)
+        })
+        .collect()
+}
+
+/// Paints field `n`'s [`presence_carets`]: each a bar in its colour with a small cap on top.
+pub(in crate::runtime) fn push_presence_carets(out: &mut Vec<Instance>, n: &Node, r: [f32; 4], (scale, s): (f32, f32), (o, srgb): (f32, bool), clip: [f32; 4], fade: [f32; 4]) {
+    for (bar, tint) in presence_carets(n, r, scale, s) {
+        let ink = premul(tint, o, srgb);
+        let cap = (5.0 * s * scale).round().max(3.0);
+        out.push(rect_inst(bar, ink, 0.0, clip, fade));
+        out.push(rect_inst([bar[0] + bar[2] * 0.5 - cap * 0.5, bar[1] - cap * 0.6, cap, cap], ink, cap * 0.3, clip, fade));
     }
 }
 

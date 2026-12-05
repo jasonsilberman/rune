@@ -767,6 +767,8 @@ fn range_boxes_matches_linear_scan_across_multiline_pills_and_inline_only_lines(
     let inline_at = src.find("zeta").unwrap() as u32;
     let ibox = [InlineBoxRun { at: inline_at, slot: InlineBox::new(180.0, 16.0), child: 0 }];
     let spec = TextInput {
+        look: None,
+        soft_breaks: &[],
         content: src,
         spans: &[],
         blocks: &[],
@@ -927,6 +929,8 @@ fn strike_and_highlight_match_reference_for_unsorted_overlaps_bidi_and_paragraph
     let p_spans = vec![Span::new(big_start, big_start + 3).size(28.0)];
     let laid = ts.layout_text(
         &TextInput {
+            look: None,
+            soft_breaks: &[],
             content: multi,
             spans: &p_spans,
             blocks: &[],

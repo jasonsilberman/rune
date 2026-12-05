@@ -200,6 +200,7 @@ impl El {
         let (Some(inp), Some(t)) = (&self.cold.input, &mut self.text) else { return };
         t.cold.rich_style = Some(inp.rich_style);
         t.cold.code_block_style = inp.code_block_style;
+        t.cold.block_look = inp.block_look;
         if inp.edit.is_plain()
             && inp.decorations.is_empty()
             && inp.decoration_strikes.is_empty()
@@ -208,6 +209,8 @@ impl El {
             && inp.decoration_overlines.is_empty()
             && inp.line_fills.is_empty()
             && inp.line_widgets.is_empty()
+            && inp.presence.is_empty()
+            && inp.block_look.is_none()
         {
             // A plain field lays out and draws exactly as before rich editing existed.
             t.spans.clear();
@@ -223,13 +226,28 @@ impl El {
             return;
         }
         let (mut base_spans, mut strikes, rich_links, blocks) =
-            inp.edit.rich_display_specs(t.style, inp.rich_style);
+            inp.edit.rich_display_specs_in(t.style, inp.rich_style, inp.block_look);
         for d in &inp.decorations {
             for (ds, de) in inp.edit.map_range_to_display(d.start as usize, d.end as usize) {
                 let mut sp = d.clone();
                 sp.start = ds;
                 sp.end = de;
                 base_spans.push(sp);
+            }
+        }
+        for p in &inp.presence {
+            for (ds, de) in inp.edit.map_range_to_display(p.start.min(p.end), p.start.max(p.end)) {
+                base_spans.push(Span { start: ds, end: de, bg: Some(p.color.alpha(p.color.a * 0.22)), ..Span::default() });
+            }
+        }
+        if inp.rich_style.marker.is_none() {
+            let mut start = 0u32;
+            for (line, words) in t.content.split('\n').enumerate() {
+                let end = start + words.len() as u32;
+                if matches!(blocks.get(line), Some(crate::edit::Block::Check(true, _))) && start < end {
+                    base_spans.push(Span { start, end, color: Some(t.color.alpha(t.color.a * 0.5)), ..Span::default() });
+                }
+                start = end + 1;
             }
         }
         for &(start, end, color) in &inp.decoration_strikes {

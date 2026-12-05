@@ -120,6 +120,18 @@ pub(crate) fn serialize_html(edit: &TextEdit, range: Range<usize>) -> String {
                 out.push_str("<hr>");
                 idx += 1;
             }
+            Block::Check(done, _) => {
+                out.push_str("<ul");
+                out.push_str(dirs[idx]);
+                out.push_str("><li><input type=\"checkbox\" disabled");
+                if done {
+                    out.push_str(" checked");
+                }
+                out.push('>');
+                serialize_inline(edit, paras[idx].1.clone(), &mut out);
+                idx += 1;
+                out.push_str("</li></ul>");
+            }
             Block::Paragraph => emit_block(edit, &paras, &dirs, &mut idx, "p", Block::Paragraph, &mut out),
         }
     }

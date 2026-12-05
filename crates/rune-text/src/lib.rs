@@ -53,8 +53,12 @@ pub use atlas::fill_bench;
 pub use atlas::glyph_emit::GLIDE_PHASES;
 pub use atlas::mask_cache;
 pub use block::Block;
+pub use block::BlockLook;
+pub use block::BlockMetrics;
 #[doc(hidden)]
 pub use block::CodeBlockLayout;
+pub use block::HeadingLook;
+pub use block::LOOK_HEADING_LEVELS;
 #[doc(hidden)]
 pub use block::CodeLineGeometry;
 pub use block::MAX_HEADING_LEVEL;

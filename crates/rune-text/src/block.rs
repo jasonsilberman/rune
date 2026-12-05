@@ -1,6 +1,7 @@
 //! Paragraph-level block attributes for `\n`-delimited lines.
 
-/// Maximum nesting level (`0..=MAX_LIST_LEVEL`) for [`Block::Bullet`] and [`Block::Numbered`].
+/// Maximum nesting level (`0..=MAX_LIST_LEVEL`) for [`Block::Bullet`], [`Block::Numbered`] and
+/// [`Block::Check`].
 pub const MAX_LIST_LEVEL: u8 = 3;
 
 /// Maximum heading level (`1..=MAX_HEADING_LEVEL`) for [`Block::Heading`].
@@ -23,6 +24,9 @@ pub enum Block {
     Heading(u8),
     /// Non-editable horizontal rule divider line (HTML `<hr>`).
     Rule,
+    /// Checklist item with a checkbox before it at nesting level `0..=MAX_LIST_LEVEL`; `true`
+    /// when checked, which dims and strikes its text.
+    Check(bool, u8),
 }
 
 impl Block {
@@ -32,7 +36,7 @@ impl Block {
 
     pub fn list_level(self) -> Option<u8> {
         match self {
-            Block::Bullet(l) | Block::Numbered(l) => Some(l),
+            Block::Bullet(l) | Block::Numbered(l) | Block::Check(_, l) => Some(l),
             _ => None,
         }
     }
@@ -58,6 +62,7 @@ impl Block {
         match self {
             Block::Bullet(_) => Block::Bullet(l),
             Block::Numbered(_) => Block::Numbered(l),
+            Block::Check(done, _) => Block::Check(done, l),
             other => other,
         }
     }
@@ -67,6 +72,7 @@ impl Block {
         match self {
             Block::Bullet(l) => Block::Bullet(l.min(MAX_LIST_LEVEL)),
             Block::Numbered(l) => Block::Numbered(l.min(MAX_LIST_LEVEL)),
+            Block::Check(done, l) => Block::Check(done, l.min(MAX_LIST_LEVEL)),
             Block::Heading(l) => Block::Heading(l.clamp(1, MAX_HEADING_LEVEL)),
             other => other,
         }
@@ -81,7 +87,8 @@ impl Block {
             | (Block::Numbered(_), Block::Numbered(_))
             | (Block::Quote, Block::Quote)
             | (Block::Code, Block::Code)
-            | (Block::Rule, Block::Rule) => true,
+            | (Block::Rule, Block::Rule)
+            | (Block::Check(..), Block::Check(..)) => true,
             (Block::Heading(a), Block::Heading(b)) => {
                 a.clamp(1, MAX_HEADING_LEVEL) == b.clamp(1, MAX_HEADING_LEVEL)
             }
@@ -100,6 +107,7 @@ impl Block {
             Block::Code => 4,
             Block::Heading(l) => 5 + (l.clamp(1, MAX_HEADING_LEVEL) - 1),
             Block::Rule => 11,
+            Block::Check(..) => 12,
         }
     }
 
@@ -126,24 +134,148 @@ impl Block {
             Block::Bullet(l) | Block::Numbered(l) => unit * (l.min(MAX_LIST_LEVEL) as f32 + 1.0),
             Block::Quote => (font_size * 1.1).round().max(14.0),
             Block::Code => (font_size * 0.75).round().max(10.0),
+            Block::Check(_, l) => (font_size * 1.9).round().max(26.0) + unit * l.min(MAX_LIST_LEVEL) as f32,
         }
     }
 
-    /// Left indent and right padding in device px reserved during line breaking for this block.
-    pub(crate) fn pad_px(self, font_size: f32, scale: f32) -> [f32; 2] {
-        let indent = (self.indent_pt(font_size) * scale).round();
-        let right = if self == Block::Code { indent } else { 0.0 };
-        [indent, right]
+    /// [`Self::indent_pt`] in a field with these [`BlockMetrics`]: its [`BlockLook`]'s indents
+    /// when it sets one.
+    #[doc(hidden)]
+    pub fn indent_in(self, m: BlockMetrics) -> f32 {
+        let Some(look) = m.look else { return self.indent_pt(m.size) };
+        match self {
+            Block::Paragraph | Block::Heading(_) | Block::Rule => 0.0,
+            Block::Bullet(l) | Block::Numbered(l) | Block::Check(_, l) => look.list_indent + look.level_indent * f32::from(l.min(MAX_LIST_LEVEL)),
+            Block::Quote => look.quote_indent,
+            Block::Code => self.indent_pt(m.size),
+        }
+    }
+
+    /// Points between a list marker's trailing edge and its item's text.
+    #[doc(hidden)]
+    pub fn marker_gap(m: BlockMetrics) -> f32 {
+        m.look.map_or(7.0, |look| look.marker_gap)
+    }
+
+    /// How a [`Block::Heading`] line draws in a field with a [`BlockLook`]; `None` for other
+    /// blocks and fields without a look.
+    pub fn heading_look(self, m: BlockMetrics) -> Option<HeadingLook> {
+        Some(m.look?.heading(self.heading_level()?))
+    }
+
+    /// Points between a line of `prev` and the next line, of `self`, when a new paragraph starts
+    /// there, in a field with a [`BlockLook`]: the larger of what `prev` leaves after it and `self`
+    /// wants before it, as CSS margins collapse. Items of one list sit `list_gap` apart and the
+    /// lines of one quote or code block touch. Without a look, lines touch.
+    pub fn gap_after(self, prev: Block, m: BlockMetrics) -> f32 {
+        let Some(look) = m.look else { return 0.0 };
+        if prev.list_level().is_some() && self.list_level().is_some() {
+            return look.list_gap;
+        }
+        if (prev == Block::Quote && self == Block::Quote) || (prev == Block::Code && self == Block::Code) {
+            return 0.0;
+        }
+        let after = prev.heading_look(m).map_or(look.paragraph_gap, |h| h.after);
+        let before = self.heading_look(m).map_or(look.paragraph_gap, |h| h.before);
+        after.max(before)
+    }
+
+    /// The style a paragraph of this block lays out in: a heading's own size, weight, leading and
+    /// tracking when the field sets a [`BlockLook`], else the field's `style`.
+    pub(crate) fn paragraph_style(self, style: rune_core::tok::TextStyle, m: BlockMetrics) -> rune_core::tok::TextStyle {
+        match self.heading_look(m) {
+            Some(h) => rune_core::tok::TextStyle {
+                size: h.size,
+                weight: h.weight,
+                line_height: if h.line_height > 0.0 { h.line_height } else { h.size * style.line_px() / style.size.max(1.0) },
+                tracking: h.tracking,
+                ..style
+            },
+            None => style,
+        }
     }
 
     /// Left indent and right padding in device px, applying [`CodeBlockLayout`] for [`Block::Code`].
-    pub(crate) fn pad_px_with(self, font_size: f32, scale: f32, code: CodeBlockLayout, digits: u8) -> [f32; 2] {
+    pub(crate) fn pad_px_with(self, m: BlockMetrics, scale: f32, code: CodeBlockLayout, digits: u8) -> [f32; 2] {
         if self == Block::Code {
-            let g = code.line_geometry(font_size, scale, digits);
+            let g = code.line_geometry(m.size, scale, digits);
             [g.text_x, g.right_pad]
         } else {
-            self.pad_px(font_size, scale)
+            [(self.indent_in(m) * scale).round(), 0.0]
         }
+    }
+}
+
+/// How a [`Block::Heading`] level draws in a field with a [`BlockLook`], in points. A
+/// `line_height` of 0 keeps the body's leading ratio.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HeadingLook {
+    pub size: f32,
+    pub weight: f32,
+    pub line_height: f32,
+    pub tracking: f32,
+    pub before: f32,
+    pub after: f32,
+}
+
+/// Heading levels a [`BlockLook`] styles; deeper levels take the last one's look.
+pub const LOOK_HEADING_LEVELS: usize = 3;
+
+/// A document's block metrics, in points, for a rich field that sets them (`El::block_look`):
+/// the first [`LOOK_HEADING_LEVELS`] heading levels' type and the room around them, the gap
+/// between paragraphs and between items of a list, where list text starts and how far each level
+/// indents, the marker's gap to its text, the checkbox, and the quote's indent and bar. A field
+/// without one keeps the formulas a chat field uses, from its body size.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BlockLook {
+    pub headings: [HeadingLook; LOOK_HEADING_LEVELS],
+    pub paragraph_gap: f32,
+    pub list_gap: f32,
+    pub list_indent: f32,
+    pub level_indent: f32,
+    pub marker_gap: f32,
+    pub check_size: f32,
+    pub check_ring: Option<rune_core::Color>,
+    pub check_fill: Option<rune_core::Color>,
+    pub check_tick: Option<rune_core::Color>,
+    pub quote_indent: f32,
+    pub quote_bar: f32,
+}
+
+impl BlockLook {
+    /// Heading level `level`'s look: the last one's for levels past [`LOOK_HEADING_LEVELS`].
+    pub fn heading(&self, level: u8) -> HeadingLook {
+        self.headings[usize::from(level.max(1) - 1).min(LOOK_HEADING_LEVELS - 1)]
+    }
+
+    /// A hash of every metric and colour, for keying layouts laid out with it.
+    pub fn key(&self) -> u64 {
+        let mut words: Vec<u32> = Vec::with_capacity(64);
+        for h in &self.headings {
+            words.extend([h.size, h.weight, h.line_height, h.tracking, h.before, h.after].map(f32::to_bits));
+        }
+        words.extend(
+            [self.paragraph_gap, self.list_gap, self.list_indent, self.level_indent, self.marker_gap, self.check_size, self.quote_indent, self.quote_bar]
+                .map(f32::to_bits),
+        );
+        for c in [self.check_ring, self.check_fill, self.check_tick] {
+            words.extend(c.map_or([u32::MAX; 4], |c| [c.r, c.g, c.b, c.a].map(f32::to_bits)));
+        }
+        words.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, &w| (h ^ u64::from(w)).wrapping_mul(0x100_0000_01b3))
+    }
+}
+
+/// What a field's block decorations and indents are measured from: its body size and its
+/// [`BlockLook`], if it sets one.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BlockMetrics {
+    pub size: f32,
+    pub look: Option<BlockLook>,
+}
+
+impl BlockMetrics {
+    pub fn new(size: f32, look: Option<BlockLook>) -> Self {
+        BlockMetrics { size, look }
     }
 }
 

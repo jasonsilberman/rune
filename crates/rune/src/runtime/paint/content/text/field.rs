@@ -46,7 +46,8 @@ impl RuntimeCore {
                 let digits = if code_layout.line_numbers { crate::text::code_run_digits(&spec.cold.blocks, 0) } else { 0 };
                 code_layout.line_geometry(spec.style.size, s, digits).text_x * tk + ti
             } else {
-                spec.cold.blocks.first().map_or(0.0, |b| (b.indent_pt(spec.style.size) * s).round() * tk) + ti
+                let metrics = crate::edit::BlockMetrics::new(spec.style.size, spec.cold.block_look);
+                spec.cold.blocks.first().map_or(0.0, |b| (b.indent_in(metrics) * s).round() * tk) + ti
             };
             // A one-line or unwrapped field's placeholder stays on its line, cut by the field's
             // clip, as its text does; a wrapped multi-line field's wraps at its width with the
@@ -338,7 +339,8 @@ impl RuntimeCore {
     }
 
     pub(super) fn paint_text_carets(&mut self, leaf: &TextLeaf) {
-        let &TextLeaf { i, o, srgb, color, clip, fade, caret, .. } = leaf;
+        let &TextLeaf { i, o, srgb, color, clip, fade, caret, r, s, tk, .. } = leaf;
+        push_presence_carets(&mut self.instances, &self.tree.nodes[i], r, (tk, s), (o, srgb), clip, fade);
         if caret.is_none() && self.paint.extra_carets_scratch.is_empty() {
             return;
         }

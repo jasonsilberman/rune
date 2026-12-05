@@ -19,6 +19,8 @@ fn layout_with_boxes(
     dir: TextDir,
 ) -> Rc<Layout<Ink>> {
     let input = TextInput {
+        look: None,
+        soft_breaks: &[],
         content,
         spans: &[],
         blocks: &[],

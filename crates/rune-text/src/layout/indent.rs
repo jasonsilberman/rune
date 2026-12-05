@@ -118,7 +118,7 @@ pub(crate) fn resolve_hanging(
     code_block: crate::CodeBlockLayout,
     first_indent: f32,
     hanging: HangingIndent,
-    font_size: f32,
+    m: crate::BlockMetrics,
     scale: f32,
     max_width: Option<f32>,
 ) -> ResolvedHanging {
@@ -162,7 +162,7 @@ pub(crate) fn resolve_hanging(
                 } else {
                     0
                 };
-                let [blk_indent, right_pad] = blk.pad_px_with(font_size, scale, code_block, digits);
+                let [blk_indent, right_pad] = blk.pad_px_with(m, scale, code_block, digits);
                 let line0_indent = if para_idx == 0 { first_indent } else { 0.0 };
                 let line0_room = (w - blk_indent - right_pad - line0_indent).max(0.0);
                 let m = line.metrics();

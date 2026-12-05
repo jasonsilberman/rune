@@ -309,6 +309,26 @@ pub struct InputSpec {
     pub(crate) autofill: Option<Autofill>,
     /// [`El::text_geometry`]: where the app draws the field's characters.
     pub(crate) geometry: Option<std::sync::Arc<[TextGeometryLine]>>,
+    /// [`El::presence`]: other people's selections and carets in the same text.
+    pub(crate) presence: Vec<Presence>,
+    /// [`El::block_look`]: the field's document metrics.
+    pub(crate) block_look: Option<crate::edit::BlockLook>,
+}
+
+/// Another person's place in a shared [`text_input`]: their selection from byte `start` to
+/// `end` of `edit.text`, caret at `end`, in their `color` ([`El::presence`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Presence {
+    pub(crate) start: usize,
+    pub(crate) end: usize,
+    pub(crate) color: Color,
+}
+
+impl Presence {
+    /// Someone's selection `start..end` (bytes of `edit.text`; equal for a bare caret) in `color`.
+    pub fn new(start: usize, end: usize, color: Color) -> Presence {
+        Presence { start, end, color }
+    }
 }
 
 impl InputSpec {
@@ -415,6 +435,8 @@ pub fn text_input(edit: &TextEdit, style: TextStyle) -> El {
         input_mode: InputMode::Text,
         autofill: None,
         geometry: None,
+        presence: Vec::new(),
+        block_look: None,
     }));
     e.sync_input_pills();
     e.sync_input_rich();
@@ -442,6 +464,32 @@ pub fn edit_access<S, F: for<'a> Fn(&'a mut S) -> &'a mut TextEdit>(f: F) -> F {
 }
 
 impl El {
+    /// On a [`text_input`] editing shared text: where other people are in it. Each selection
+    /// is tinted in their colour under the text and their caret drawn in it, as a
+    /// collaborative editor shows its other editors. Offsets past the text are clamped.
+    pub fn presence(mut self, presence: impl IntoIterator<Item = Presence>) -> Self {
+        if let Some(inp) = self.cold.get_mut_if_some().and_then(|c| c.input.as_deref_mut()) {
+            inp.presence = presence.into_iter().collect();
+            self.sync_input_rich();
+        }
+        self
+    }
+
+    /// On a rich [`text_input`] holding a document: its block metrics, as a notes app's or a
+    /// docs editor's styles set them, in place of the formulas a chat field's body size gives.
+    /// Headings lay out in their own size, weight, leading and tracking with room around them,
+    /// paragraphs and list items sit the given gaps apart (the larger of two neighbours'
+    /// margins, as CSS collapses them), list text starts at one indent for bullets, numbers and
+    /// checkboxes alike, and the checkbox takes the look's size and colours. Caret placement,
+    /// hit testing, selection and presence all follow the same layout.
+    pub fn block_look(mut self, look: crate::edit::BlockLook) -> Self {
+        if let Some(inp) = self.cold.get_mut_if_some().and_then(|c| c.input.as_deref_mut()) {
+            inp.block_look = Some(look);
+            self.sync_input_rich();
+        }
+        self
+    }
+
     /// The most characters this text field takes (Unicode scalar values, as PDF's `MaxLen`
     /// counts them), kept by the field itself as HTML's `maxlength`: typing past it does
     /// nothing, and a paste or an input method's commit is cut to fit, at a grapheme's edge. A

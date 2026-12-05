@@ -14,6 +14,8 @@ fn body() -> TextStyle {
 
 fn spec<'a>(content: &'a str, text_indent: f32, dir: TextDir, pretty: bool, by_paragraph: bool) -> TextInput<'a> {
     TextInput {
+        look: None,
+        soft_breaks: &[],
         content,
         spans: &[],
         blocks: &[],

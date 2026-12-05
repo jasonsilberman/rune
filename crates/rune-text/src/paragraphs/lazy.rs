@@ -234,7 +234,7 @@ impl TextSystem {
             if p.shaped && (want_frac - p.y_frac).abs() > 1e-5 {
                 let para_indent = if k == 0 { laid.text_indent } else { 0.0 };
                 let words = &lazy.content[p.start..p.end];
-                line_break::rebreak_at_y(Rc::make_mut(&mut p.layout), words, &[], crate::CodeBlockLayout::DEFAULT, para_indent, laid.hanging_indent, lazy.style.size, lazy.scale, laid.max_width, lazy.wrap_anywhere, laid.align, f64::from(want_frac));
+                line_break::rebreak_at_y(Rc::make_mut(&mut p.layout), words, &[], crate::CodeBlockLayout::DEFAULT, para_indent, laid.hanging_indent, crate::BlockMetrics::new(lazy.style.size, None), lazy.scale, laid.max_width, lazy.wrap_anywhere, laid.align, f64::from(want_frac));
                 self.layout_ids.build(&p.layout);
                 (p.height, p.widths) = (p.layout.height(), [p.layout.width(), p.layout.full_width()]);
             }

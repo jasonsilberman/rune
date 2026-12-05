@@ -103,7 +103,7 @@ fn same_text_cold(a: &crate::cold::Cold<crate::el::TextCold>, b: &crate::cold::C
         text_indent, hanging_indent, align_y, fade_em, middle_truncate, strikes, double_strikes,
         double_underlines, overlines, span_boxes, no_wrap_ranges, case_ranges, concealed, replacements, source_uncopied,
         span_styles, font_features, mono_tab_columns, line_height_mode, text_columns, inline_boxes, inline_anchors, trailing_last_line, line_widgets,
-        highlights, line_fills, blocks, soft_breaks, pills, isolates, pill_colors, rich_style,
+        highlights, line_fills, blocks, block_look, soft_breaks, pills, isolates, pill_colors, rich_style,
         text_stroke, text_shadows, code_block_style, text_gradient, secure_revealed,
     } = &**b;
     // LiveText and run-measured cells never preserve epochs across rebuilds.
@@ -158,6 +158,7 @@ fn same_text_cold(a: &crate::cold::Cold<crate::el::TextCold>, b: &crate::cold::C
         && a.highlights == *highlights
         && a.line_fills == *line_fills
         && a.blocks == *blocks
+        && a.block_look == *block_look
         && a.soft_breaks == *soft_breaks
         && a.pills.len() == pills.len()
         && a.pills.iter().zip(pills).all(|(x, y)| same_pill(x, y))

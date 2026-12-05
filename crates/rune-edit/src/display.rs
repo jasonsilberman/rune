@@ -74,6 +74,19 @@ impl TextEdit {
         base_style: rune_core::tok::TextStyle,
         style: RichStyle,
     ) -> (Vec<Span>, Vec<(u32, u32, Option<Color>)>, Vec<Link>, Vec<Block>) {
+        self.rich_display_specs_in(base_style, style, None)
+    }
+
+    /// [`Self::rich_display_specs`] for a field with a [`rune_text::BlockLook`]: its headings
+    /// take the look's size and weight.
+    #[doc(hidden)]
+    #[allow(clippy::type_complexity)]
+    pub fn rich_display_specs_in(
+        &self,
+        base_style: rune_core::tok::TextStyle,
+        style: RichStyle,
+        look: Option<rune_text::BlockLook>,
+    ) -> (Vec<Span>, Vec<(u32, u32, Option<Color>)>, Vec<Link>, Vec<Block>) {
         if self.secure {
             return (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         }
@@ -94,7 +107,7 @@ impl TextEdit {
         let map = self.display_map_cow();
         let display_blocks = self.display_blocks(disp_text, &map);
         let bold_weight = (base_style.weight + 250.0).clamp(600.0, 900.0);
-        let push_block_span = |line_idx: usize, start: usize, end: usize, spans: &mut Vec<Span>| {
+        let push_block_span = |line_idx: usize, start: usize, end: usize, spans: &mut Vec<Span>, strikes: &mut Vec<(u32, u32, Option<Color>)>| {
             if start >= end {
                 return;
             }
@@ -106,13 +119,17 @@ impl TextEdit {
                     color: style.code_fg,
                     ..Span::default()
                 }),
-                blk @ Block::Heading(_) => spans.push(Span {
-                    start: start as u32,
-                    end: end as u32,
-                    weight: Some(bold_weight),
-                    size: blk.heading_size(base_style.size),
-                    ..Span::default()
-                }),
+                blk @ Block::Heading(_) => {
+                    let (size, weight) = match blk.heading_look(rune_text::BlockMetrics::new(base_style.size, look)) {
+                        Some(h) => (Some(h.size), h.weight),
+                        None => (blk.heading_size(base_style.size), bold_weight),
+                    };
+                    spans.push(Span { start: start as u32, end: end as u32, weight: Some(weight), size, ..Span::default() });
+                }
+                Block::Check(true, _) => {
+                    strikes.push((start as u32, end as u32, style.marker));
+                    spans.push(Span { start: start as u32, end: end as u32, color: style.marker, ..Span::default() });
+                }
                 _ => {}
             }
         };
@@ -120,12 +137,12 @@ impl TextEdit {
         let mut line_idx = 0usize;
         for (i, b) in disp_text.bytes().enumerate() {
             if b == b'\n' {
-                push_block_span(line_idx, line_start, i, &mut spans);
+                push_block_span(line_idx, line_start, i, &mut spans, &mut strikes);
                 line_start = i + 1;
                 line_idx += 1;
             }
         }
-        push_block_span(line_idx, line_start, disp_text.len(), &mut spans);
+        push_block_span(line_idx, line_start, disp_text.len(), &mut spans, &mut strikes);
 
         let push_mark_span = |r_start: u32,
                               r_end: u32,

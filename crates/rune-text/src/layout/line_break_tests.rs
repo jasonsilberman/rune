@@ -56,6 +56,8 @@ fn inline_box_only_line_at_same_byte_offset_does_not_inherit_text_line_cap() {
     ];
     let pills = [plain_pill(prefix.len(), content.len())];
     let input = TextInput {
+        look: None,
+        soft_breaks: &[],
         content: &content,
         spans: &[],
         blocks: &[],
@@ -119,6 +121,8 @@ fn multiple_wrapped_inline_box_lines_and_mid_paragraph_offsets_keep_distinct_anc
         .collect();
     let pills = [plain_pill(prefix.len(), content.len())];
     let input5 = TextInput {
+        look: None,
+        soft_breaks: &[],
         content: &content,
         spans: &[],
         blocks: &[],
@@ -165,6 +169,8 @@ fn multiple_wrapped_inline_box_lines_and_mid_paragraph_offsets_keep_distinct_anc
         style: SpanBox::new().pad_x(6.0, 6.0),
     }];
     let mid_input = TextInput {
+        look: None,
+        soft_breaks: &[],
         content: &mid_content,
         spans: &[],
         blocks: &[],
