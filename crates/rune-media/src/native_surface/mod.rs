@@ -341,18 +341,18 @@ impl NativeSurface {
     /// whose place moved since the frame before draws the latest frame instead of punching, so
     /// a native layer that follows a frame late never shows out of place.
     pub fn set_layered(&self, layered: bool) {
-        self.0.lock().unwrap().layered = layered;
+        crate::lock::lock(&self.0).layered = layered;
     }
     pub fn is_layered(&self) -> bool {
-        self.0.lock().unwrap().layered
+        crate::lock::lock(&self.0).layered
     }
     #[doc(hidden)]
     pub fn set_hit(&self, hit: Option<SurfaceHit>) {
-        self.0.lock().unwrap().hit = hit;
+        crate::lock::lock(&self.0).hit = hit;
     }
     #[doc(hidden)]
     pub fn hit(&self) -> Option<SurfaceHit> {
-        self.0.lock().unwrap().hit.clone()
+        crate::lock::lock(&self.0).hit.clone()
     }
     /// Whether window point (`x`, `y`), in points, shows this layered surface as of the last
     /// frame: inside its drawn, clipped place and under nothing the window drew over it there
@@ -360,7 +360,7 @@ impl NativeSurface {
     /// other point is the window's.
     pub fn shows_at(&self, x: f32, y: f32) -> bool {
         let inside = |r: &[f32; 4]| x >= r[0] && x < r[2] && y >= r[1] && y < r[3];
-        self.0.lock().unwrap().hit.as_ref().is_some_and(|h| h.punched && inside(&h.visible) && !h.covers.iter().any(inside))
+        crate::lock::lock(&self.0).hit.as_ref().is_some_and(|h| h.punched && inside(&h.visible) && !h.covers.iter().any(inside))
     }
     pub fn is_mirrored(&self) -> bool {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).mirrored

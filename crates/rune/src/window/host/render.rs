@@ -280,7 +280,7 @@ pub(super) fn prepare_window_render(
             }
             #[cfg(target_os = "macos")]
             {
-                let scale = rt.env.scale.max(1.0) as f32;
+                let scale = rt.env.scale.max(1.0);
                 let mut punched = Vec::new();
                 for d in rt.surfaces.iter().filter(|d| d.surface.is_layered()) {
                     let mut hit = surface_hit(d, &rt.instances, scale);
@@ -304,10 +304,10 @@ pub(super) fn prepare_window_render(
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         { info.animating |= layers_again; }
         #[cfg(target_os = "macos")]
-        if l.config.alpha_mode != wgpu::CompositeAlphaMode::Opaque {
-            if let Some(surface) = &l.surface {
-                crate::platform::macos::set_opaque(surface, &l.window, !layered);
-            }
+        if l.config.alpha_mode != wgpu::CompositeAlphaMode::Opaque
+            && let Some(surface) = &l.surface
+        {
+            crate::platform::macos::set_opaque(surface, &l.window, !layered);
         }
         #[cfg(not(any(target_os = "windows", target_os = "macos")))]
         let _ = info;

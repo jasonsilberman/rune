@@ -18,10 +18,10 @@ pub(crate) fn present_with_transaction(surface: &wgpu::Surface, on: bool) {
 /// Whether the window's layer composites as opaque. A transparent window's layer goes opaque
 /// while no native view under it shows, so the window server blends nothing then.
 pub(crate) fn set_opaque(surface: &wgpu::Surface, window: &winit::window::Window, on: bool) {
-    if let Some(window) = ns_window(window) {
-        if window.isOpaque() != on {
-            window.setOpaque(on);
-        }
+    if let Some(window) = ns_window(window)
+        && window.isOpaque() != on
+    {
+        window.setOpaque(on);
     }
     use objc2::runtime::Bool;
     // SAFETY: a live CAMetalLayer, on the main thread, between frames.

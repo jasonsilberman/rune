@@ -6,7 +6,7 @@ fn k(key: Key) -> KeyEvent {
 
 fn typed(e: &mut TextEdit, s: &str) {
     for c in s.chars() {
-        e.key(&k(Key::Text(c.to_string().into())), None);
+        e.key(&k(Key::Text(c.to_string())), None);
     }
 }
 

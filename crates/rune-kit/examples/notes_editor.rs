@@ -27,7 +27,7 @@ impl Default for State {
         ];
         let text = lines.iter().map(|(_, t)| *t).collect::<Vec<_>>().join("\n");
         let blocks = lines.iter().map(|(b, _)| *b).collect();
-        let bold = text.find("beta").map_or(0, |at| at);
+        let bold = text.find("beta").unwrap_or(0);
         let marks = vec![MarkRange::new(bold..bold + 4, Mark::Bold)];
         let mut edit = TextEdit::from_parts(text, marks, blocks).markdown_shortcuts();
         edit.focused = true;
