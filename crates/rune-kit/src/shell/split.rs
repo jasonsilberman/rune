@@ -481,7 +481,7 @@ impl SplitView {
                 .window_drag()
                 .child(el().key("sidebar-titlebar-clear").w((clear - self.padding[0]).max(0.0)).motion(spring).a11y_hidden());
             let in_header = toggle && t.in_header;
-            if in_header || !self.band_items.is_empty() {
+            if in_header || !band_items.is_empty() {
                 band = band.child(el().key("sidebar-spacer").grow(1.0).a11y_hidden());
             }
             band = band.children(std::mem::take(&mut band_items));
