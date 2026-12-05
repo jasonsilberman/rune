@@ -173,6 +173,9 @@ pub struct SplitView {
     inset: f32,
     show_toggle: bool,
     toggle: SidebarToggle,
+    toggle_glyph: Option<Rc<dyn Fn(f32, Color) -> El>>,
+    band: f32,
+    band_items: Vec<El>,
     frame: Option<f32>,
     flat: bool,
     in_panel: bool,
@@ -197,6 +200,9 @@ impl SplitView {
             inset: 0.0,
             show_toggle: true,
             toggle: SidebarToggle::new(),
+            toggle_glyph: None,
+            band: TOOLBAR_HEIGHT,
+            band_items: Vec::new(),
             frame: None,
             flat: false,
             in_panel: false,
@@ -251,6 +257,23 @@ impl SplitView {
     /// Where the sidebar's toggle button sits and how it looks.
     pub fn sidebar_toggle(mut self, t: SidebarToggle) -> Self {
         self.toggle = t;
+        self
+    }
+    /// Draws the sidebar toggle's glyph with `f(size, ink)`, as [`IconButton::glyph`].
+    pub fn sidebar_toggle_glyph(mut self, f: impl Fn(f32, Color) -> El + 'static) -> Self {
+        self.toggle_glyph = Some(Rc::new(f));
+        self
+    }
+    /// The title bar band's height: the toolbar's and the sidebar's title bar row
+    /// ([`TOOLBAR_HEIGHT`] unless set).
+    pub fn toolbar_height(mut self, points: f32) -> Self {
+        self.band = points.max(1.0);
+        self
+    }
+    /// Puts `e` in the sidebar's title bar row, before the toggle when it sits there
+    /// ([`SidebarToggle::in_header`]), and at the row's end otherwise.
+    pub fn sidebar_band(mut self, e: El) -> Self {
+        self.band_items.push(e);
         self
     }
     /// The window background showing around the main pane where no pane borders it (default
@@ -347,8 +370,9 @@ impl SplitView {
         self
     }
 
-    pub fn build(self, k: &Kit) -> El {
+    pub fn build(mut self, k: &Kit) -> El {
         let c = &k.c;
+        let mut band_items = std::mem::take(&mut self.band_items);
         let t = self.toggle;
         let side = k.icon_button_metrics(t.size).size;
         let frame = self.frame.unwrap_or(if self.flat { 0.0 } else { DEFAULT_FRAME_INSET });
@@ -398,6 +422,10 @@ impl SplitView {
                 if let Some(sc) = t.shortcut {
                     button = button.shortcut(sc);
                 }
+                if let Some(glyph) = &self.toggle_glyph {
+                    let glyph = Rc::clone(glyph);
+                    button = button.glyph(move |size, ink| glyph(size, ink));
+                }
                 let mut button = button.build(k).expanded(open);
                 if t.unread {
                     // A tween ends where it says; a spring's exit would run on unseen for a while.
@@ -406,7 +434,7 @@ impl SplitView {
                     button = button.child(dot.absolute(side - 5.0, -2.0).opacity(if open { 0.0 } else { 1.0 }).opacity_motion(fade));
                 }
                 let x = if open && t.in_header { s.width() - self.padding[1] - side } else { lights };
-                let mut b = tg(button).key("sidebar-toggle").absolute(x, top + (TOOLBAR_HEIGHT - side) / 2.0).motion(spring);
+                let mut b = tg(button).key("sidebar-toggle").absolute(x, top + (self.band - side) / 2.0).motion(spring);
                 if let (Some(pk), Some(h)) = (peek, &hover)
                     && !open
                 {
@@ -430,7 +458,7 @@ impl SplitView {
                     let h = h.clone();
                     pane_hold = Some(Box::new(move |e: El| h(e, Duration::ZERO, pk.grace, PeekHover::Hold(PaneState::PEEK_PANE))) as Apply);
                 } else if !open && !s.is_resizing() {
-                    let below = pk.below.unwrap_or(top + TOOLBAR_HEIGHT);
+                    let below = pk.below.unwrap_or(top + self.band);
                     let edge = el().key("sidebar-peek-edge").pin(Some(0.0), Some(below), None, Some(0.0)).w(frame + pk.edge);
                     zones.push(h(edge.transition(instant), pk.edge_delay, Duration::ZERO, PeekHover::Open(0)));
                 }
@@ -447,13 +475,18 @@ impl SplitView {
             let mut band = row()
                 .key("sidebar-titlebar")
                 .w_full()
-                .h(top + TOOLBAR_HEIGHT)
+                .h(top + self.band)
                 .pt(top)
                 .center_y()
                 .window_drag()
                 .child(el().key("sidebar-titlebar-clear").w((clear - self.padding[0]).max(0.0)).motion(spring).a11y_hidden());
-            if toggle && t.in_header {
-                band = band.child(el().key("sidebar-spacer").grow(1.0).a11y_hidden()).child(el().key("sidebar-toggle-slot").w(side).ml(8.0).a11y_hidden());
+            let in_header = toggle && t.in_header;
+            if in_header || !self.band_items.is_empty() {
+                band = band.child(el().key("sidebar-spacer").grow(1.0).a11y_hidden());
+            }
+            band = band.children(std::mem::take(&mut band_items));
+            if in_header {
+                band = band.child(el().key("sidebar-toggle-slot").w(side).ml(t.gap).a11y_hidden());
             }
             let content = Contents { pad: self.padding, grip: GRIP, slide: peek.is_some(), peek, band: Some(band), hold: pane_hold };
             dock(&d, "sidebar-pane", p, true, content)
@@ -463,6 +496,7 @@ impl SplitView {
             .toolbar
             .unwrap_or_default()
             .padding(if sidebar_open { 12.0 } else if self.in_panel { (past_toggle - frame).max(12.0) } else { past_toggle })
+            .height(self.band)
             .build(k)
             .motion(spring);
         let (toolbar, above) = if self.in_panel { (Some(toolbar), None) } else { (None, Some(toolbar)) };

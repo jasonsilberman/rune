@@ -19,12 +19,13 @@ pub struct Toolbar {
     title: Option<String>,
     trailing: Vec<El>,
     pad: Option<f32>,
+    height: f32,
     material: Option<SystemMaterial>,
 }
 
 impl Toolbar {
     pub fn new() -> Toolbar {
-        Toolbar { leading: Vec::new(), center: None, title: None, trailing: Vec::new(), pad: None, material: None }
+        Toolbar { leading: Vec::new(), center: None, title: None, trailing: Vec::new(), pad: None, height: TOOLBAR_HEIGHT, material: None }
     }
     pub fn leading(mut self, e: El) -> Self {
         self.leading.push(e);
@@ -53,6 +54,12 @@ impl Toolbar {
         self
     }
 
+    /// The band's height in points ([`TOOLBAR_HEIGHT`] unless set).
+    pub fn height(mut self, points: f32) -> Self {
+        self.height = points.max(1.0);
+        self
+    }
+
     /// The leading padding a `SplitView` works out (traffic lights and its sidebar toggle).
     pub(super) fn padding(mut self, points: f32) -> Self {
         self.pad = Some(points);
@@ -63,7 +70,7 @@ impl Toolbar {
         let c = &k.c;
         let pl = self.pad.unwrap_or(PAD);
         let mut band =
-            row().key("toolbar").role("toolbar").w_full().h(TOOLBAR_HEIGHT).pl(pl).pr(PAD).gap(8.0).center_y().window_drag();
+            row().key("toolbar").role("toolbar").w_full().h(self.height).pl(pl).pr(PAD).gap(8.0).center_y().window_drag();
         if let Some(t) = &self.title {
             band = band.label(t.clone());
         }

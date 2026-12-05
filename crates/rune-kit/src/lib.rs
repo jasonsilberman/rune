@@ -65,6 +65,7 @@ pub use controls::actions::ButtonSize;
 pub use controls::actions::ButtonVariant;
 pub use controls::actions::IconButton;
 pub use controls::actions::IconButtonVariant;
+pub use controls::actions::IconGlyph;
 pub use controls::checkbox::Checkbox;
 pub use controls::color_picker::ColorPicker;
 pub use controls::color_picker::Hsv;

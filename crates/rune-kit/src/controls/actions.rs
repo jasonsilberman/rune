@@ -401,6 +401,9 @@ pub enum IconButtonVariant {
     GhostMuted,
 }
 
+/// Draws an icon button's glyph at a size in an ink.
+pub type IconGlyph = Box<dyn FnOnce(f32, Color) -> El>;
+
 /// A square icon-only button: `IconButton::new(&icons::PLUS).build(&kit)`.
 ///
 /// Per-[`ControlSize`] dimensions, corner radii and glyph sizes default to
@@ -408,6 +411,7 @@ pub enum IconButtonVariant {
 /// [`Kit::metrics`](crate::Kit::metrics).
 pub struct IconButton {
     icon: &'static Icon,
+    glyph: Option<IconGlyph>,
     variant: IconButtonVariant,
     size: Size,
     state: State,
@@ -422,6 +426,7 @@ impl IconButton {
     pub fn new(i: &'static Icon) -> IconButton {
         IconButton {
             icon: i,
+            glyph: None,
             variant: IconButtonVariant::Neutral,
             size: Size::Control(ControlSize::Regular),
             state: State::Rest,
@@ -434,6 +439,12 @@ impl IconButton {
     }
     pub fn variant(mut self, v: IconButtonVariant) -> Self {
         self.variant = v;
+        self
+    }
+    /// Draws the glyph with `f(size, ink)` instead of the icon, as a platform symbol drawn at
+    /// run time. `size` is the metrics' glyph size and `ink` the variant's icon colour.
+    pub fn glyph(mut self, f: impl FnOnce(f32, Color) -> El + 'static) -> Self {
+        self.glyph = Some(Box::new(f));
         self
     }
     /// A square as tall as a push button of this size: Regular (24 points) unless set.
@@ -536,7 +547,11 @@ impl IconButton {
         if let Some(t) = tip {
             e = e.help(t);
         }
-        e = paint(k, e, s, self.state, true).child(icon(self.icon, glyph).key("icon").color(ink).a11y_hidden());
+        let drawn = match self.glyph {
+            Some(f) => f(glyph, ink),
+            None => icon(self.icon, glyph).color(ink),
+        };
+        e = paint(k, e, s, self.state, true).child(drawn.key("icon").a11y_hidden());
         e = k.disabled_dim_alpha(e, self.state == State::Disabled, disabled_alpha);
         self.acts.apply(e.disabled(!enabled), enabled)
     }
