@@ -244,6 +244,13 @@ impl MotionState {
         self.motion_needs_cause
     }
 
+    /// Under `App::instant_input`, makes `tx` land at once unless its handler asked for motion.
+    pub(in crate::runtime) fn land_input(&self, tx: &mut Tx) {
+        if self.instant_input && !tx.asked_motion {
+            tx.commit = tx.commit.instant();
+        }
+    }
+
     #[inline]
     pub(in crate::runtime) fn loop_track(&self, id: NodeId) -> Option<&rune_motion::LoopTrack> {
         self.loops.get(&id)

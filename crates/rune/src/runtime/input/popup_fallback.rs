@@ -462,6 +462,7 @@ impl RuntimeCore {
         if self.commit.dirty || self.commit.relayout || self.kbd.focus_request.is_some() {
             self.capture_keeps(&mut post_tx);
             self.commit.set_state_unchanged(false);
+            self.motion.land_input(&mut post_tx);
             self.commit_for(app, &post_tx, CommitWhy::DIRTY);
             self.apply_keeps(app);
         }

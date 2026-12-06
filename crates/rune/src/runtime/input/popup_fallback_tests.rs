@@ -687,3 +687,43 @@ fn in_window_popup_menus_opt_in_routes_all_menus_on_native_platforms_and_preserv
     assert!(android.state.popup_requests.is_empty(), "Android host.text_menus must not fire on_popup_menu for text menus");
     assert!(android.core().front_is_text_menu(), "text menu stays queued for native ActionMode");
 }
+
+#[test]
+fn instant_input_lands_what_a_modal_menu_pick_opens_at_once() {
+    #[derive(Default)]
+    struct S { menu: bool, open: bool }
+
+    fn view(s: &S, _: &mut Cx<S>) -> El {
+        let button = el().key("btn").absolute(20.0, 20.0).size(80.0, 24.0).on_press_tx(|_: &mut S, tx: &mut Tx| {
+            tx.popup_menu(PopupMenu::new().item(PopupItem::new("open", "Open")), "btn", |s: &mut S, picked, _| {
+                s.open = picked == Some("open");
+            });
+        });
+        let menu = s.menu.then(|| {
+            el().key("menu").absolute(20.0, 50.0).size(120.0, 40.0).modal_trap().child(
+                el().key("item").size(120.0, 24.0).on_press_tx(|s: &mut S, tx: &mut Tx| {
+                    s.menu = false;
+                    tx.resolve_popup_menu(Some("open"));
+                }),
+            )
+        });
+        let panel = s.open.then(|| el().key("panel").absolute(160.0, 20.0).size(100.0, 100.0));
+        col().size(300.0, 200.0).child(button).children(menu).children(panel)
+    }
+
+    let mut rt = App::new(AppSpec::new("instant-pick", (300.0, 200.0), S::default, view))
+        .on_popup_menu(|s: &mut S, _: PopupMenuRequest, _| s.menu = true)
+        .instant_input()
+        .headless_runtime((300.0, 200.0), Env::new(true, 1.0));
+    rt.core_mut().host.force_popup_menu_fallback = true;
+    rt.frame(0.0);
+    for key in ["btn", "item"] {
+        let (x, y) = rt.find(key).unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        rt.frame(1.0 / 60.0);
+    }
+    assert!(rt.state.open, "the pick ran");
+    assert_eq!(rt.presented("panel").map(|(_, opacity)| opacity), Some(1.0), "the panel it opened shows whole on the next frame");
+}
