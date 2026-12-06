@@ -175,8 +175,12 @@ fn fast_updates_do_not_probe_the_run_queue() {
     assert!(runq::take_probe_calls() <= slow, "updates within STALL_MS must not probe the run queue");
 
     if let Some(mark) = crate::frame::profile::thread_cpu_mark() {
-        end_slow(STALL_MS, mark, &mut || ("test-slow-probe".into(), "`update`".into()));
-        assert_eq!(runq::take_probe_calls(), 1, "judging a slow callback consults the load probe");
+        end_slow(STALL_MS, mark, None, &mut || ("test-slow-probe".into(), "`update`".into()));
+        assert_eq!(runq::take_probe_calls(), 1, "judging a slow callback without its run delay consults the load probe");
+        if let Some(wait) = runq::thread_wait_ns() {
+            end_slow(STALL_MS, mark, Some(wait), &mut || ("test-slow-measured".into(), "`update`".into()));
+            assert_eq!(runq::take_probe_calls(), 0, "a measured run delay needs no load probe");
+        }
     }
 }
 

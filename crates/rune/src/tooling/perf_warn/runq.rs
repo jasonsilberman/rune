@@ -40,6 +40,28 @@ pub(crate) fn overloaded() -> bool {
     { false }
 }
 
+/// Nanoseconds the calling thread has spent runnable but waiting for a core (the scheduler's
+/// run delay, which counts CPU-quota throttling too), or `None` where the OS doesn't say. A stall
+/// subtracts the delay that grew across it, so a callback descheduled on a busy machine or in a
+/// throttled cgroup isn't taken for one blocked on IO.
+#[cfg(debug_assertions)]
+pub(crate) fn thread_wait_ns() -> Option<u64> {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::FileExt;
+        thread_local! {
+            static SCHEDSTAT: Option<std::fs::File> = std::fs::File::open("/proc/thread-self/schedstat").ok();
+        }
+        SCHEDSTAT.with(|file| {
+            let mut buf = [0u8; 96];
+            let read = file.as_ref()?.read_at(&mut buf, 0).ok()?;
+            std::str::from_utf8(&buf[..read]).ok()?.split_ascii_whitespace().nth(1)?.parse().ok()
+        })
+    }
+    #[cfg(not(target_os = "linux"))]
+    { None }
+}
+
 /// The wall ms a callback was blocked, or `None` when it wasn't. `wait` is the run-queue time
 /// it spent when known; without it, a `loaded` machine gets the benefit of the doubt.
 #[cfg(debug_assertions)]
@@ -79,6 +101,21 @@ mod tests {
     #[test]
     fn the_wait_never_exceeds_the_wall() {
         assert_eq!(blocked_ms(20.0, 0.0, Some(99.0), false), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_thread_kept_off_its_core_reports_the_wait() {
+        let before = thread_wait_ns().expect("Linux reports a thread's run delay");
+        let cores = std::thread::available_parallelism().map_or(1, usize::from);
+        let until = std::time::Instant::now() + std::time::Duration::from_millis(300);
+        let spinners: Vec<_> = (0..cores * 4)
+            .map(|_| std::thread::spawn(move || while std::time::Instant::now() < until { std::hint::spin_loop() }))
+            .collect();
+        while std::time::Instant::now() < until { std::hint::spin_loop() }
+        for spinner in spinners { spinner.join().expect("a spinner ends") }
+        let after = thread_wait_ns().expect("Linux reports a thread's run delay");
+        assert!(after > before, "run delay {before} -> {after} ns while {} threads shared {cores} cores", cores * 4 + 1);
     }
 
     #[cfg(not(all(unix, not(target_os = "android"))))]

@@ -282,7 +282,7 @@ pub(crate) fn live_text_ignored(site: Option<&std::panic::Location>, reason: &st
 
 #[cfg(debug_assertions)]
 enum Stamp {
-    Real(Instant, crate::frame::profile::ThreadCpuMark),
+    Real(Instant, crate::frame::profile::ThreadCpuMark, Option<u64>),
     #[cfg(test)]
     Fake(FakeSample),
 }
@@ -307,7 +307,7 @@ impl Stall {
                 // Record the raw cycle/nanosecond mark rather than converted milliseconds: on
                 // Windows the cycle rate is unknown for the first 20 ms, and a mark taken then
                 // still converts at the end once the rate is known.
-                crate::frame::profile::thread_cpu_mark().map(|mark| Stamp::Real(crate::time::now(), mark))
+                crate::frame::profile::thread_cpu_mark().map(|mark| Stamp::Real(crate::time::now(), mark, runq::thread_wait_ns()))
             } else {
                 None
             },
@@ -321,11 +321,11 @@ impl Stall {
     pub(crate) fn end(self, what: impl FnOnce() -> (String, String)) {
         #[cfg(debug_assertions)]
         match self.start {
-            Some(Stamp::Real(wall, mark)) => {
+            Some(Stamp::Real(wall, mark, wait)) => {
                 let wall = wall.elapsed().as_secs_f64() * 1000.0;
                 if wall > STALL_MS {
                     let mut what = Some(what);
-                    end_slow(wall, mark, &mut || what.take().expect("stall description runs once")());
+                    end_slow(wall, mark, wait, &mut || what.take().expect("stall description runs once")());
                 }
             }
             #[cfg(test)]
@@ -344,10 +344,10 @@ impl Stall {
         let _ = name;
         #[cfg(debug_assertions)]
         match self.start {
-            Some(Stamp::Real(wall, mark)) => {
+            Some(Stamp::Real(wall, mark, wait)) => {
                 let wall = wall.elapsed().as_secs_f64() * 1000.0;
                 if wall > STALL_MS {
-                    end_slow(wall, mark, &mut || {
+                    end_slow(wall, mark, wait, &mut || {
                         (name.to_owned(), if name.contains(' ') { name.to_owned() } else { format!("`{name}`") })
                     });
                 }
@@ -377,9 +377,11 @@ fn end_fake(before: FakeSample, what: &mut dyn FnMut() -> (String, String)) {
 #[cfg(debug_assertions)]
 #[cold]
 #[inline(never)]
-fn end_slow(wall: f64, mark: crate::frame::profile::ThreadCpuMark, what: &mut dyn FnMut() -> (String, String)) {
+fn end_slow(wall: f64, mark: crate::frame::profile::ThreadCpuMark, wait: Option<u64>, what: &mut dyn FnMut() -> (String, String)) {
     let cpu = crate::frame::profile::thread_cpu_since(mark).map(|ns| ns / 1e6);
-    end_slow_measured(wall, cpu, None, runq::overloaded(), what);
+    let waited = wait.zip(runq::thread_wait_ns()).map(|(before, after)| after.saturating_sub(before) as f64 / 1e6);
+    let loaded = waited.is_none() && runq::overloaded();
+    end_slow_measured(wall, cpu, waited, loaded, what);
 }
 
 #[cfg(debug_assertions)]
