@@ -1,0 +1,1 @@
+- **`IconButton` takes focus from the keyboard only.** A click runs its action and leaves focus where it was, as AppKit's `NSButton` does, so typing after a click still reaches the focused field and Space doesn't press the button again; Tab, `Tx::focus` and assistive technology still reach it. This covers the buttons rune-kit builds from it, such as `SplitView`'s sidebar toggle.

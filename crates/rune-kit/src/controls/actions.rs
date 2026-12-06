@@ -669,7 +669,7 @@ impl IconButton {
         let danger_icon_live = danger_live && matches!(self.glyph, IconGlyph::Icon(_));
         let danger_custom_live =
             danger_live && ink != k.c.danger.fg && matches!(self.glyph, IconGlyph::ElWith(_));
-        e = paint(k, e, s, self.state, true);
+        e = paint(k, e, s, self.state, true).keyboard_focus_only();
         if danger_icon_live {
             e = e.hover_group_pointer().press_color(k.c.danger.fg);
         } else if danger_custom_live {

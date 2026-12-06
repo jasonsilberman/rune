@@ -93,6 +93,22 @@ fn view(_: &Counter, _: &mut Cx<Counter>) -> El {
 }
 
 #[test]
+fn icon_button_click_runs_without_taking_focus_and_tab_still_reaches_it() {
+    let mut rt = Runtime::new(Counter::default(), view, (200.0, 300.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    let (x, y) = rt.find("danger-rest").unwrap();
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.016);
+    assert_eq!(rt.state.rest_presses, 1);
+    assert!(!rt.has_focus(), "a click on an icon button leaves focus where it was");
+    rt.key(KeyEvent::from(Key::Tab));
+    rt.frame(0.016);
+    let focused = rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key);
+    assert_eq!(focused.as_deref(), Some("danger-rest"), "Tab still reaches it");
+}
+
+#[test]
 fn danger_icon_button_paints_danger_tokens_and_ghost_states() {
     let k = distinct_kit();
     let pal = Kit::from_palette(PaletteSeed {
