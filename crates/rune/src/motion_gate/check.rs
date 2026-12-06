@@ -520,6 +520,20 @@ pub fn check(rec: &Recording) -> Vec<Finding> {
             above || below
         })
     };
+    // Text reflowing on an input's frame (a window narrowing) grows rows above an element by a
+    // line or two each, and it moves down by what they grew by together, while what's above
+    // them stays put.
+    let reflowed = |i: usize, k: usize, axis: usize, d: f32| -> bool {
+        if axis != 1 || !input_between(k - 1, k) { return false; }
+        let (Some(a), Some(parent)) = (tr[i].at(k - 1), tr[i].parent) else { return false };
+        let grown: Vec<f32> = tr.iter().enumerate()
+            .filter(|&(j, o)| j != i && o.parent == Some(parent))
+            .filter_map(|(_, o)| Some((o.at(k - 1)?, o.at(k)?)))
+            .filter(|(oa, _)| oa.rect[1] + oa.rect[3] <= a.rect[1] + 0.5)
+            .map(|(oa, ob)| ob.rect[3] - oa.rect[3])
+            .collect();
+        grown.iter().any(|g| g.abs() >= 0.25) && (grown.iter().sum::<f32>() - d).abs() < 0.25
+    };
     // How many of what `i` holds show on frames k - 1 and k and move there by `d` with it, as a
     // scroll's rows do when its content jumps though the content's visible part stays put.
     // With `entering`, also those it brings into view from just off it with no input on the
@@ -567,7 +581,7 @@ pub fn check(rec: &Recording) -> Vec<Finding> {
                     // An input's scroll cut moves a row with the content it scrolls in. A virtual
                     // list's stack can move by less, as rows above it unmount into its space.
                     let cut = axis < 2 && input_between(k - 1, k) && (own_edge(&fs[j].1, axis) - own_edge(&fs[j - 1].1, axis)).abs() < 0.25;
-                    if scrolling && input_between(k - 1, k) || cut || riding(i, k, axis, step) || pushed(i, k, axis, step) || grew(k) { continue; }
+                    if scrolling && input_between(k - 1, k) || cut || riding(i, k, axis, step) || pushed(i, k, axis, step) || reflowed(i, k, axis, step) || grew(k) { continue; }
                     let riders = riders(true);
                     if vd(j).abs() < rule("jump") && riders == 0 { continue; }
                     let appeared = born(t) == Some(fs[j - 1].0) && fs[j - 1].0 > rec.start;

@@ -1,0 +1,1 @@
+- The motion gate no longer reports a jump or offset-jump for an element pushed down on an input's frame by exactly what the rows above it grew by together, as text reflows when a window narrows; the same move with nothing above growing still jumps.
