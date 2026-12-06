@@ -521,17 +521,19 @@ pub fn check(rec: &Recording) -> Vec<Finding> {
         })
     };
     // Text reflowing on an input's frame (a window narrowing) grows rows above an element by a
-    // line or two each, and it moves down by what they grew by together, while what's above
-    // them stays put.
+    // line or two each, and it moves down by what they grew by together, counted from the
+    // lowest row above it that stayed put (the one a scroll anchor holds).
     let reflowed = |i: usize, k: usize, axis: usize, d: f32| -> bool {
         if axis != 1 || !input_between(k - 1, k) { return false; }
         let (Some(a), Some(parent)) = (tr[i].at(k - 1), tr[i].parent) else { return false };
-        let grown: Vec<f32> = tr.iter().enumerate()
+        let above: Vec<(f32, f32, f32)> = tr.iter().enumerate()
             .filter(|&(j, o)| j != i && o.parent == Some(parent))
             .filter_map(|(_, o)| Some((o.at(k - 1)?, o.at(k)?)))
             .filter(|(oa, _)| oa.rect[1] + oa.rect[3] <= a.rect[1] + 0.5)
-            .map(|(oa, ob)| ob.rect[3] - oa.rect[3])
+            .map(|(oa, ob)| (oa.rect[1], ob.rect[1] - oa.rect[1], ob.rect[3] - oa.rect[3]))
             .collect();
+        let Some(held) = above.iter().filter(|r| r.1.abs() < 0.25).map(|r| r.0).reduce(f32::max) else { return false };
+        let grown: Vec<f32> = above.iter().filter(|r| r.0 >= held).map(|r| r.2).collect();
         grown.iter().any(|g| g.abs() >= 0.25) && (grown.iter().sum::<f32>() - d).abs() < 0.25
     };
     // How many of what `i` holds show on frames k - 1 and k and move there by `d` with it, as a

@@ -59,7 +59,7 @@ fn an_instant_toggle_is_reported_where_the_height_changed() {
 
 #[test]
 fn rows_reflowing_on_a_resize_push_what_is_below_them_but_a_teleport_still_jumps() {
-    let row = |y: f32, h: f32, grows: f32| -> Vec<_> { (0..60).map(|k| (k, [0.0, y, 100.0, if k < 30 { h } else { h + grows }], 1.0)).collect() };
+    let row = |y: f32, pushed: f32, grows: f32| -> Vec<_> { (0..60).map(|k| (k, if k < 30 { [0.0, y, 100.0, 40.0] } else { [0.0, y + pushed, 100.0, 40.0 + grows] }, 1.0)).collect() };
     let below = |by: f32| -> Vec<_> { (0..60).map(|k| (k, [0.0, if k < 30 { 200.0 } else { 200.0 + by }, 100.0, 40.0], 1.0)).collect() };
     let shift = |by: f32| -> Vec<_> { (0..60).map(|k| (k, [0.0, if k < 30 { 100.0 } else { 100.0 + by }, 100.0, 40.0], 1.0)).collect() };
     let resized = |tracks: Vec<(&str, Vec<(usize, [f32; 4], f32)>)>| {
@@ -74,9 +74,11 @@ fn rows_reflowing_on_a_resize_push_what_is_below_them_but_a_teleport_still_jumps
         r.inputs.push((30, "resize".into()));
         check(&r).into_iter().filter(|f| f.element.contains('c')).map(|f| f.kind).collect::<Vec<_>>()
     };
-    assert!(resized(vec![("a", row(0.0, 40.0, 21.0)), ("b", row(60.0, 40.0, 21.0)), ("c", below(42.0))]).is_empty());
-    assert_eq!(resized(vec![("a", row(0.0, 40.0, 0.0)), ("b", row(60.0, 40.0, 0.0)), ("c", below(42.0))]), ["jump"]);
-    assert_eq!(resized(vec![("a", row(0.0, 40.0, 21.0)), ("c", shift(42.0))]), ["jump"]);
+    assert!(resized(vec![("a", row(0.0, 0.0, 21.0)), ("b", row(60.0, 21.0, 21.0)), ("c", below(42.0))]).is_empty());
+    assert!(resized(vec![("z", row(-200.0, -30.0, 30.0)), ("a", row(0.0, 0.0, 21.0)), ("b", row(60.0, 21.0, 21.0)), ("c", below(42.0))]).is_empty(), "a row above the held one grows into the space above");
+    assert_eq!(resized(vec![("a", row(0.0, 0.0, 0.0)), ("b", row(60.0, 0.0, 0.0)), ("c", below(42.0))]), ["jump"]);
+    assert_eq!(resized(vec![("a", row(0.0, 42.0, 0.0)), ("b", row(60.0, 42.0, 0.0)), ("c", below(42.0))]), ["jump"], "everything moving together is a teleport");
+    assert_eq!(resized(vec![("a", row(0.0, 0.0, 21.0)), ("c", shift(42.0))]), ["jump"]);
 }
 
 #[test]
