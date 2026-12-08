@@ -1,0 +1,1 @@
+- macOS: a native layer under a layered surface takes clicks again when a large border-only box or shadow (a pane's border) is drawn after it; each band of the ring now counts as covering only its own area, not the whole box.
