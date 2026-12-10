@@ -222,6 +222,30 @@ impl RuntimeCore {
             .map_or_else(|| self.target_box_in_window(i), |d| [d[0], d[1], d[0] + d[2], d[1] + d[3]])
     }
 
+    /// Where the last paint's scratch (`drawn`, `drawn_scale`, turns) holds node `i`: at `i`
+    /// while the tree is the one it drew or keeps `i` where it was, else at `i`'s index in that
+    /// tree, found by id. A commit not yet painted (more input in the same frame) moves nodes
+    /// but not the scroll or transforms the window shows them through. `None` when the last
+    /// paint drew no box for `i`.
+    pub(in crate::runtime) fn drawn_index(&self, i: usize) -> Option<usize> {
+        let id = self.tree.nodes[i].id;
+        if self.tree.built || self.tree.built_ids.get(i) == Some(&id) {
+            return (i < self.paint.drawn.len()).then_some(i);
+        }
+        self.tree.built_ids.iter().position(|&b| b == id).filter(|&k| self.paint.drawn.get(k).is_some_and(|d| d[2] > 0.0 || d[3] > 0.0))
+    }
+
+    /// The scale the last paint drew scratch entry `k` at.
+    pub(in crate::runtime) fn drawn_scale(&self, k: usize) -> f32 {
+        self.paint.drawn_scale.get(k).copied().unwrap_or(1.0).max(1e-4)
+    }
+
+    /// Node `i`'s border box (points, x0 y0 x1 y1) and scale as the window shows it, or its
+    /// layout target at scale 1 before any paint drew it.
+    pub(in crate::runtime) fn shown_box_and_scale(&self, i: usize) -> ([f32; 4], f32) {
+        self.drawn_index(i).map_or((self.tree.nodes[i].target, 1.0), |k| (self.drawn_box(k), self.drawn_scale(k)))
+    }
+
     /// Inline font-metric boxes `(x0, y0, x1, y1)` in window points for each `(start, end)` byte
     /// span in `spans` of node `n`, matching Blink's `Range::getBoundingClientRect()`.
     pub(super) fn span_inline_boxes(&self, n: &Node, rect: [f32; 4], z: f32, spans: impl IntoIterator<Item = (u32, u32)>) -> Vec<(usize, [f32; 4])> {

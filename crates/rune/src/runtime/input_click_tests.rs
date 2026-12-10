@@ -677,3 +677,60 @@ fn clicking_centered_end_aligned_rtl_and_multiline_inputs_hits_drawn_glyphs() {
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.multi.focus, 2, "multi-line input click must ignore single-line input_scroll");
 }
+
+/// A frame whose `poll` changed something (here, as an app that shares its selection hears it
+/// back) commits before its input runs, so drag steps queued behind it see a tree no paint has
+/// drawn yet. In a scrolled viewport the selection still follows the pointer through the scroll
+/// the window shows, not the unscrolled layout.
+#[test]
+fn drag_selection_in_a_scrolled_field_follows_the_pointer_when_a_poll_commits_first() {
+    struct Note {
+        edit: TextEdit,
+        polls: usize,
+    }
+    fn view(s: &Note, _: &mut Cx<Note>) -> El {
+        col().size(320.0, 200.0).child(crate::el().key("status").size(10.0 + (s.polls % 2) as f32, 10.0)).child(
+            col().w_full().h(180.0).scroll(crate::ScrollSpec { stick_bottom: false }).child(
+                text_input(&s.edit, style())
+                    .key("note")
+                    .w_full()
+                    .on_edit(|s: &mut Note| &mut s.edit),
+            ),
+        )
+    }
+    fn poll(s: &mut Note, _: f64, _: &mut Tx) -> bool {
+        let (a, b) = s.edit.range();
+        s.polls += usize::from(a != b);
+        a != b
+    }
+    let text: String = (0..40).map(|i| format!("line number {i:02}\n")).collect();
+    let mut rt = Runtime::new(Note { edit: TextEdit::new(&text), polls: 0 }, view, (320.0, 200.0), Env::new(true, 1.0));
+    rt.motion.enable_motion_needs_cause();
+    rt.poll = Some(poll);
+    rt.frame(0.0);
+    rt.pointer_move(100.0, 100.0);
+    rt.wheel(100.0, 100.0, -200.0);
+    for _ in 0..240 {
+        rt.frame(1.0 / 120.0);
+    }
+    let line_at = |rt: &Runtime<Note>, y: f32| {
+        let n = rt.tree.nodes.iter().position(|n| n.key.as_deref() == Some("note")).unwrap();
+        let top = rt.drawn_box(n)[1] + rt.tree.nodes[n].inset[1];
+        ((y - top) / 20.0).floor() as usize
+    };
+    let line_of_focus = |rt: &Runtime<Note>| rt.state.edit.text[..rt.state.edit.focus].matches('\n').count();
+    assert!(line_at(&rt, 60.0) > 5, "the field scrolled");
+    rt.pointer_move(40.0, 60.0);
+    rt.pointer_down(40.0, 60.0);
+    rt.frame(1.0 / 120.0);
+    let mut y = 60.0;
+    for _ in 0..12 {
+        for _ in 0..3 {
+            y += 3.0;
+            rt.pointer_move(40.0, y);
+        }
+        rt.frame(1.0 / 120.0);
+        assert_eq!(line_of_focus(&rt), line_at(&rt, y), "pointer at y {y}");
+    }
+    rt.pointer_up(40.0, y);
+}

@@ -196,9 +196,7 @@ impl RuntimeCore {
         if a == b && read_only {
             return None;
         }
-        let valid = self.tree.built && self.paint.drawn.len() == self.tree.nodes.len();
-        let rect = if valid { self.drawn_box(i) } else { n.target };
-        let z = if valid { self.paint.drawn_scale.get(i).copied().unwrap_or(1.0).max(1e-4) } else { 1.0 };
+        let (rect, z) = self.shown_box_and_scale(i);
         let s = self.env.scale;
         let flow = laid.view();
         let [mut ox, oy] = links::origin(n, spec, flow, rect, s, z);
@@ -318,12 +316,10 @@ impl RuntimeCore {
         let Some(spec) = n.text.as_deref() else {
             return HandleAnchor::hidden();
         };
-        let valid = self.tree.built && self.paint.drawn.len() == self.tree.nodes.len();
-        if valid && self.paint.drawn.get(i).is_none_or(|d| d[2] <= 0.0 || d[3] <= 0.0) {
+        if self.drawn_index(i).is_some_and(|k| self.paint.drawn.get(k).is_none_or(|d| d[2] <= 0.0 || d[3] <= 0.0)) {
             return HandleAnchor::hidden();
         }
-        let rect = if valid { self.drawn_box(i) } else { n.target };
-        let z = if valid { self.paint.drawn_scale.get(i).copied().unwrap_or(1.0).max(1e-4) } else { 1.0 };
+        let (rect, z) = self.shown_box_and_scale(i);
         let clip = self.node_visible_clip(i, None);
         let zoom = self.host.zoom.k;
         if let Some(pt) = spec.positioned() {
@@ -360,9 +356,7 @@ impl RuntimeCore {
     fn for_each_selectable_box(&self, i: usize, a: usize, b: usize, mut f: impl FnMut([f32; 4])) {
         let n = &self.tree.nodes[i];
         let Some(spec) = n.text.as_deref() else { return };
-        let valid = self.tree.built && self.paint.drawn.len() == self.tree.nodes.len();
-        let rect = if valid { self.drawn_box(i) } else { n.target };
-        let z = if valid { self.paint.drawn_scale.get(i).copied().unwrap_or(1.0).max(1e-4) } else { 1.0 };
+        let (rect, z) = self.shown_box_and_scale(i);
         if let Some(pt) = spec.positioned() {
             let len = pt.len();
             let (a, b) = (a.min(len), b.min(len));

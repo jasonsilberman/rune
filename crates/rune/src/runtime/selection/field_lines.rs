@@ -306,13 +306,7 @@ impl RuntimeCore {
         if !inp.edit.focused || inp.edit.is_secure() {
             return None;
         }
-        let valid = self.tree.built && self.paint.drawn.len() == self.tree.nodes.len();
-        let rect = if valid { self.drawn_box(i) } else { n.target };
-        let z = if valid {
-            self.paint.drawn_scale.get(i).copied().unwrap_or(1.0).max(1e-4)
-        } else {
-            1.0
-        };
+        let (rect, z) = self.shown_box_and_scale(i);
         let zoom = self.host.zoom.k;
         if let Some(g) = inp.geometry.as_deref() {
             let runs = crate::a11y::text::runs::geometry_lines(g, &spec.content, [rect[0], rect[1]], z);
