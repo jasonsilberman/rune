@@ -412,6 +412,28 @@ impl<'a> Ctx<'a> {
         self.clear_segment(edge, a, b, 0.0, 0.0, ends)
     }
 
+    /// Whether the curve through `anchors` passes every node and label on the side `skipped`, the
+    /// layout's points along it, passes it: a shortcut round the other side would cross the edges
+    /// the layout ordered between.
+    fn keeps_side(&self, edge: usize, anchors: &[[f32; 2]], skipped: &[[f32; 2]]) -> bool {
+        if skipped.is_empty() {
+            return true;
+        }
+        let ends = self.ends[edge];
+        let curve = curve_with_slopes(anchors, &vec![0.0; anchors.len()]);
+        skipped.iter().all(|p| {
+            let Some(x) = along(&curve, p[1]) else { return true };
+            let between = [x.min(p[0]), p[1] - 0.5, x.max(p[0]), p[1] + 0.5];
+            let mut clear = true;
+            self.node_grid.query(between, |v| clear &= v == ends.0 || v == ends.1 || !overlaps(self.node_boxes[v], between));
+            self.label_grid.query(between, |k| {
+                let (j, rect) = self.label_rects[k];
+                clear &= j == edge || j == usize::MAX || !overlaps(rect, between);
+            });
+            clear
+        })
+    }
+
     /// Flattens `anchors` with monotone Hermite slopes, falling back to zero slope at any interior
     /// bend whose smoothed segment would clip a node, label, or foreign cluster.
     fn curve_for(&self, edge: usize, anchors: &[[f32; 2]]) -> Vec<[f32; 2]> {
@@ -534,6 +556,7 @@ impl<'a> Ctx<'a> {
             && at.is_none()
             && s0 == s1
             && let Some(lane) = self.single_lane(i, path, start, end, s0)
+            && self.keeps_side(i, &lane, &path[1..n - 1])
         {
             return lane;
         }
@@ -546,7 +569,7 @@ impl<'a> Ctx<'a> {
         let mut k = 0;
         while k < n - 1 {
             let stop = (k + 1..n).find(|&j| j == n - 1 || keep(j)).unwrap_or(n - 1);
-            let next = (k + 1..=stop).rev().find(|&j| j == k + 1 || self.clear(i, pts[k], pts[j], ends)).unwrap_or(k + 1);
+            let next = (k + 1..=stop).rev().find(|&j| j == k + 1 || self.clear(i, pts[k], pts[j], ends) && self.keeps_side(i, &[pts[k], pts[j]], &path[k + 1..j])).unwrap_or(k + 1);
             kept.push(next);
             k = next;
         }
@@ -667,7 +690,7 @@ impl<'a> Ctx<'a> {
             pairs.dedup_by(|p, q| (p.0 - q.0).abs() < 0.5 && (p.1 - q.1).abs() < 0.5);
             pairs.into_iter().take(TRIES).find_map(|(x0, x1)| {
                 let (a, b) = (self.port_within(from, x0, s0), self.port_within(to, x1, -s1));
-                self.clear(i, a, b, (from, to)).then_some([a, b])
+                (self.clear(i, a, b, (from, to)) && self.keeps_side(i, &[a, b], &path[1..path.len() - 1])).then_some([a, b])
             })
         };
         // Fanned ends first, at their slots; where those can't stay clear, the free choice.
@@ -676,7 +699,8 @@ impl<'a> Ctx<'a> {
         fanned.or_else(|| best(pairs))
     }
 
-    /// Whether edge `i`'s label, centred at `p`, keeps clear of every node and other label.
+    /// Whether edge `i`'s label, centred at `p`, keeps clear of every node and other label, and
+    /// of the lanes the layout gave other edges.
     fn label_fits(&self, i: usize, p: [f32; 2], size: [f32; 2]) -> bool {
         let (hw, hh) = (size[0] / 2.0 + LABEL_GAP, size[1] / 2.0 + LABEL_GAP);
         let corners = [[p[0] - hw, p[1] - hh], [p[0] + hw, p[1] - hh], [p[0] + hw, p[1] + hh], [p[0] - hw, p[1] + hh], p];
@@ -715,7 +739,8 @@ impl<'a> Ctx<'a> {
                 labels_ok = false;
             }
         });
-        labels_ok
+        let taken = |path: &Vec<[f32; 2]>| along(path, p[1]).is_some_and(|x| (x - p[0]).abs() < hw);
+        labels_ok && !self.placed.paths.iter().enumerate().any(|(j, path)| j != i && taken(path))
     }
 }
 

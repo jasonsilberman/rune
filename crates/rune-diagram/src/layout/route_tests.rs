@@ -242,3 +242,24 @@ fn edges_keep_clear_of_labels_where_they_end_up() {
         }
     }
 }
+
+/// "retry" is laid out outside "provider error", and a shortcut from its label back to `Failed`
+/// used to cut across that edge on the inside.
+#[test]
+fn a_shortcut_stays_on_the_side_the_layout_chose() {
+    let paint = DiagramStyle::neutral(true);
+    let src = "stateDiagram-v2\n  [*] --> Queued\n  Queued --> Running: claimed\n  Running --> Waiting: asks a question\n  Waiting --> Running: answered\n  Running --> Done: finished\n  Running --> Failed: provider error\n  Failed --> Queued: retry\n  Done --> [*]";
+    let s = scene(src, &paint, None).expect("draws");
+    let line = |key: &str| -> Vec<[[f32; 2]; 2]> {
+        let p = s.pieces.iter().find(|p| p.key == key).unwrap_or_else(|| panic!("no edge {key}"));
+        let at = |q: [f32; 2]| [q[0] + p.at[0], q[1] + p.at[1]];
+        p.ops.iter().filter_map(|op| match op {
+            Op::Stroke { points, .. } => Some(points),
+            Op::Fill(..) => None,
+        }).flat_map(|points| points.windows(2).map(|w| [at(w[0]), at(w[1])])).collect()
+    };
+    let side = |[a, b]: [[f32; 2]; 2], p: [f32; 2]| (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+    let crosses = |a: [[f32; 2]; 2], b: [[f32; 2]; 2]| side(a, b[0]) * side(a, b[1]) < 0.0 && side(b, a[0]) * side(b, a[1]) < 0.0;
+    let (retry, error) = (line("e:Failed>Queued"), line("e:Running>Failed"));
+    assert!(!retry.iter().any(|&a| error.iter().any(|&b| crosses(a, b))), "retry crosses provider error");
+}

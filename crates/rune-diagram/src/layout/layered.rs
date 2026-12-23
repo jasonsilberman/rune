@@ -281,8 +281,11 @@ fn place(g: &Graph, sp: &Spacing, held: Option<&Memo>) -> Option<(Placed, Memo)>
         Kind::Real(_) => 1.0,
         Kind::Dummy(..) => 4.0,
     };
-    for it in 0..24 {
+    for it in 0..SWEEPS {
+        // The last sweeps weigh both sides, so a node ends up in line with its neighbours
+        // rather than where the last one-sided pull left it.
         let (use_preds, use_succs) = match it % 3 {
+            _ if it >= SWEEPS - 10 => (true, true),
             0 => (true, false),
             1 => (false, true),
             _ => (true, true),
@@ -719,6 +722,9 @@ fn stack_clusters(
         }
     }
 }
+
+/// How often nodes are pulled toward their neighbours along their ranks.
+const SWEEPS: usize = 32;
 
 /// How far in from a node's corner an edge may still meet its side.
 const PORT_INSET: f32 = 10.0;

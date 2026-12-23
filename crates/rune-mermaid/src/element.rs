@@ -144,10 +144,10 @@ fn piece(p: &Piece, streaming: bool, scale: f32) -> El {
         _ => Transition::none(),
     };
     // Coordinates stretch with the piece, so a frame or lifeline that grows springs to its new
-    // size instead of jumping.
+    // size instead of jumping. A stroke's width doesn't, so it shrinks here with the rest.
     let shape = p.ops.iter().fold(Shape::new(), |s, op| match op {
         Op::Fill(points, color) => s.fill(points.clone(), *color),
-        Op::Stroke { points, closed, width, cap, color } => s.stroke_with(points.clone(), *closed, *width, *cap, *color),
+        Op::Stroke { points, closed, width, cap, color } => s.stroke_with(points.clone(), *closed, *width * scale, *cap, *color),
     });
     canvas(shape.view_box(p.size[0], p.size[1])).key(p.key.clone()).absolute(0.0, 0.0).offset(p.at[0] * scale, p.at[1] * scale).size(p.size[0] * scale, p.size[1] * scale).transition(enter)
 }
