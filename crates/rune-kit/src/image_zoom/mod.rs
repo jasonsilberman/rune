@@ -368,16 +368,35 @@ impl<S: 'static> PreviewBind for PreviewHandlers<S> {
     }
 }
 
+/// What a preview shows: pixels that fill the size they're given, or a vector drawing that draws
+/// at its own `size` and is scaled to it, so it stays sharp however far in it zooms.
+enum Shown {
+    Image(El),
+    Drawing { el: El, size: [f32; 2] },
+}
+
+impl Shown {
+    fn sized(self, w: f32, h: f32) -> El {
+        match self {
+            Shown::Image(image) => image.size(w, h),
+            Shown::Drawing { el: drawing, size } => {
+                let k = w / size[0].max(1.0);
+                el().size(w, h).child(drawing.absolute(0.0, 0.0).size(size[0], size[1]).origin(0.0, 0.0).scale(k).instant_changes())
+            }
+        }
+    }
+}
+
 struct PreviewCore {
     natural: [f32; 2],
-    image: El,
+    image: Shown,
     format: fn(u32) -> String,
     controls: ControlsConfig,
     pan_cursors: bool,
 }
 
 impl PreviewCore {
-    fn new(natural: [f32; 2], image: El) -> PreviewCore {
+    fn new(natural: [f32; 2], image: Shown) -> PreviewCore {
         PreviewCore {
             natural,
             image,
@@ -395,7 +414,7 @@ impl PreviewCore {
         let bar_row = self.controls.build_row(Some(level), k, bind);
         let scale = zoom.view().scale;
         // A glide's frames, a pinch and a pan move it to exactly where the view says.
-        let image = self.image.absolute(x, y).size(w, h).live_offset(&zoom.pan).radius(k.radius.md * scale).instant_changes();
+        let image = self.image.sized(w, h).absolute(x, y).live_offset(&zoom.pan).radius(k.radius.md * scale).instant_changes();
         let mut body_el = bind.body(el().key("image-preview-body").absolute(body[0], body[1]).size(body[2], body[3])).child(image);
         if zoom.zoomed() {
             // A zoomed image fades out across the padding instead of being cut at the edge; a
@@ -424,7 +443,14 @@ impl<S: 'static> Preview<S> {
     /// `image` (the app's element drawing the picture, with its key and shared-element id) is
     /// placed and sized here; `natural` is its size in pixels.
     pub fn new(lens: impl for<'a> Fn(&'a mut S) -> &'a mut ImageZoom + 'static, natural: [f32; 2], image: El) -> Preview<S> {
-        Preview { core: PreviewCore::new(natural, image), handlers: PreviewHandlers { lens: Rc::new(lens), close: None, key: None } }
+        Preview { core: PreviewCore::new(natural, Shown::Image(image)), handlers: PreviewHandlers { lens: Rc::new(lens), close: None, key: None } }
+    }
+
+    /// [`Self::new`] for a vector drawing (a diagram, a chart) that takes `size` points: it opens
+    /// at up to twice that, since it has no pixels to run out of, and zooms in sharp.
+    pub fn drawing(lens: impl for<'a> Fn(&'a mut S) -> &'a mut ImageZoom + 'static, size: [f32; 2], drawing: El) -> Preview<S> {
+        let core = PreviewCore::new(size.map(|v| v * 2.0), Shown::Drawing { el: drawing, size });
+        Preview { core, handlers: PreviewHandlers { lens: Rc::new(lens), close: None, key: None } }
     }
 
     /// How the zoom bar and any [`Self::leading`] / [`Self::trailing`] elements come and go (as

@@ -1,0 +1,1 @@
+- Added `Preview::drawing(lens, size, el)` in rune-kit: the zoomable full-window preview for a vector drawing such as `rune_kit::mermaid::drawing`, scaled rather than stretched, so it stays sharp at every zoom.

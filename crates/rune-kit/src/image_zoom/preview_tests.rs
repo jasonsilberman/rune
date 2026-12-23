@@ -519,3 +519,27 @@ fn preview_frame_preserves_percentage_sizing_and_selectable_text_without_closing
     rt.frame(0.21);
     assert!(!rt.state.open, "clicking backdrop left of sheet closes PreviewFrame");
 }
+
+#[test]
+fn a_drawing_opens_at_twice_its_size_or_as_far_as_the_window_lets_it() {
+    struct App {
+        zoom: ImageZoom,
+        window: [f32; 2],
+    }
+    fn view(s: &App, _: &mut Cx<App>) -> El {
+        let drawing = el().key("drawing").child(el().key("inside").absolute(10.0, 10.0).size(100.0, 50.0));
+        let preview = Preview::drawing(|s: &mut App| &mut s.zoom, [300.0, 150.0], drawing);
+        el().size(s.window[0], s.window[1]).child(preview.build(&s.zoom, &Kit::neutral(true), s.window, true))
+    }
+    for (window, opens) in [([1200.0, 900.0], Some(2.0f32)), ([420.0, 900.0], None)] {
+        let mut rt = Runtime::new(App { zoom: ImageZoom::new(), window }, view, window.into(), Env::new(true, 1.0));
+        rt.frame(0.0);
+        let shown = rect_of(&rt, "drawing");
+        let scale = rect_of(&rt, "inside")[2] / 100.0;
+        assert!((shown[2] / 300.0 - scale).abs() < 0.01, "what it holds scales with it: {shown:?} at {scale}");
+        match opens {
+            Some(k) => assert!((scale - k).abs() < 0.01, "opens at twice its size: {scale}"),
+            None => assert!(shown[2] < window[0] && scale > 1.0, "fits a narrow window: {shown:?}"),
+        }
+    }
+}
