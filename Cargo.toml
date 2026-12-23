@@ -24,6 +24,7 @@ members = [
     "crates/rune-knobs",
     "crates/rune-mac",
     "crates/rune-notify",
+    "crates/rune-diagram",
     "crates/rune-mermaid",
     "crates/rune-perf",
     "crates/rune-perf-monitor",
@@ -96,6 +97,7 @@ default-members = [
     "crates/procwatch",
     "crates/rune-register",
     "crates/rune-knobs",
+    "crates/rune-diagram",
     "crates/rune-mermaid",
     "crates/rune-perf",
     "crates/rune-perf-monitor",
@@ -225,6 +227,7 @@ rune-knobs = { path = "crates/rune-knobs" }
 rune-light = { path = "crates/rune-light" }
 rune-psychoscript = { path = "crates/rune-psychoscript" }
 rune-media = { path = "crates/rune-media", default-features = false }
+rune-diagram = { path = "crates/rune-diagram" }
 rune-mermaid = { path = "crates/rune-mermaid" }
 rune-justify = { path = "crates/rune-justify" }
 rune-motion = { path = "crates/rune-motion" }

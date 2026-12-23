@@ -1,0 +1,15 @@
+[package]
+name = "rune-diagram"
+version = "0.0.1"
+edition.workspace = true
+license.workspace = true
+description = "Mermaid diagrams parsed and laid out into shapes and labels, with no GPU, windowing or UI: any renderer draws them with its own graphics and text."
+
+[dependencies]
+rune-core = { workspace = true }
+
+[dev-dependencies]
+rune = { workspace = true, default-features = true }
+
+[lints]
+workspace = true

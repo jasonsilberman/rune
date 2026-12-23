@@ -1,7 +1,9 @@
 use std::error::Error;
 
+use rune_diagram::{MAX_DEPTH, MAX_ITEMS_CEILING};
+
 use crate::{
-    DiagramStyle, Hover, MAX_DEPTH, MAX_ITEMS_CEILING, MermaidError, prepare_drawing, render,
+    DiagramStyle, Hover, MermaidError, prepare_drawing, render,
     render_drawing, render_svg, render_svg_bare, render_with_hover, try_prepare_drawing,
     try_render, try_render_drawing, try_render_svg, try_render_svg_bare, try_render_with_hover,
 };
