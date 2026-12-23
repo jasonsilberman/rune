@@ -5,12 +5,12 @@ use crate::Align;
 use rune_core::{Color, TextStyle};
 
 use super::connector::{self, label_box, title_box};
-use super::layered::{GCluster, GEdge, Graph, Spacing, layout};
+use super::layered::{GCluster, GEdge, Graph, Placed, Spacing, layout};
 use super::route::Ctx;
 use crate::canvas::parts::{Kind, Part};
 use crate::canvas::shape;
 pub(crate) use crate::canvas::shape::{NodeShape, boundary, node_size, outline};
-use crate::canvas::{Canvas, Measured, Scene, ellipse, measure_balanced, measure_wrap, over_color, rounded_rect};
+use crate::canvas::{Canvas, Measured, Scene, ellipse, measure_balanced, measure_plain, measure_wrap, over_color, rounded_rect};
 use crate::chart::{bold, small};
 use crate::{DiagramStyle, EdgeStyle, Hover, NodeStyle};
 
@@ -260,7 +260,7 @@ fn draw_in(dir: Dir, p: &Parts) -> Option<Canvas> {
         ids: ids.to_vec(),
         across,
     };
-    let placed = layout(&graph, spacing)?;
+    let mut placed = layout(&graph, spacing)?;
     let pt = |p: [f32; 2]| if across { [p[1], p[0]] } else { p };
     let mut c = Canvas { hover, ..Canvas::default() };
 
@@ -277,6 +277,14 @@ fn draw_in(dir: Dir, p: &Parts) -> Option<Canvas> {
         v
     };
     let cluster_border = crate::canvas::group_border(paint);
+    let reach: Vec<[f32; 2]> = graph
+        .edges
+        .iter()
+        .map(|e| [e.from, e.to].map(|v| if across || nodes[v].shape() == NodeShape::Diamond { 0.0 } else { (nodes[v].size()[0] / 2.0 - TITLE_AIR).max(0.0) }))
+        .collect();
+    if !across {
+        make_title_room(&mut placed, nodes, clusters, titles, &reach);
+    }
     let paths: Vec<Vec<[f32; 2]>> = placed.paths.iter().map(|p| p.iter().map(|&q| pt(q)).collect()).collect();
     let mut title_boxes = Vec::new();
     let mut order: Vec<usize> = (0..clusters.len()).collect();
@@ -291,7 +299,7 @@ fn draw_in(dir: Dir, p: &Parts) -> Option<Canvas> {
         c.shape(rounded_rect(p0[0], p0[1], p1[0], p1[1], 6.0), paint.cluster_fill, cluster_border, 1.0);
         // Titles sit at the top left, as a panel's header does, or past the edges through it.
         let band = p0[1] + TITLE_INSET[1] + titles[i].size[1] / 2.0;
-        let at = [title_x(p0[0], p1[0], titles[i].size[0], &crossings(&paths, band, p0[0], p1[0])), p0[1] + TITLE_INSET[1]];
+        let at = [title_x(p0[0], p1[0], titles[i].size[0], &crossings(&paths, &reach, band, p0[0], p1[0])), p0[1] + TITLE_INSET[1]];
         c.label_at(&titles[i], at, title_font, paint.text.alpha(paint.text.a * 0.74), Align::Start);
         if !titles[i].text.is_empty() {
             title_boxes.push(title_box(&titles[i], at));
@@ -328,26 +336,116 @@ fn draw_in(dir: Dir, p: &Parts) -> Option<Canvas> {
     Some(c)
 }
 
-/// Where edges' layout paths cross the line `y` between `x0` and `x1`, left to right.
-fn crossings(paths: &[Vec<[f32; 2]>], y: f32, x0: f32, x1: f32) -> Vec<f32> {
-    let mut xs: Vec<f32> = paths
-        .iter()
-        .flat_map(|p| p.windows(2))
-        .filter(|w| (w[0][1] - y) * (w[1][1] - y) <= 0.0 && (w[0][1] - w[1][1]).abs() > 1e-3)
-        .map(|w| w[0][0] + (w[1][0] - w[0][0]) * (y - w[0][1]) / (w[1][1] - w[0][1]))
-        .filter(|x| (x0..=x1).contains(x))
-        .collect();
+/// Widens each subgraph whose title an edge would run through until the title fits beside the
+/// edges: on the side with less to add where nothing else is in the way, or else by moving all
+/// that lies past that side out, which only ever opens gaps.
+fn make_title_room(placed: &mut Placed, nodes: &[DrawNode], clusters: &[ClusterSpec], titles: &[Measured], reach: &[[f32; 2]]) {
+    let within = |mut c: Option<usize>, a: usize| {
+        for _ in 0..=clusters.len() {
+            match c {
+                Some(i) if i == a => return true,
+                Some(i) => c = clusters[i].parent,
+                None => return false,
+            }
+        }
+        false
+    };
+    for i in 0..clusters.len() {
+        let [x0, y0, x1, y1] = placed.clusters[i];
+        if x1 <= x0 || titles[i].text.is_empty() {
+            continue;
+        }
+        let w = titles[i].size[0];
+        let xs = crossings(&placed.paths, reach, y0 + TITLE_INSET[1] + titles[i].size[1] / 2.0, x0, x1);
+        let (Some(&first), Some(&last)) = (xs.first(), xs.last()) else { continue };
+        if free_title_x(x0, x1, w, &xs).is_some() {
+            continue;
+        }
+        let need = w + TITLE_INSET[0] + TITLE_AIR + 1.0;
+        let mut sides = [[first - need, x0], [x1, last + need]];
+        if sides[1][1] - x1 < x0 - sides[0][0] {
+            sides.reverse();
+        }
+        let gap = TITLE_INSET[0];
+        let open = |&[a, b]: &[f32; 2]| {
+            let hits = |r: [f32; 4]| r[0] < b + gap && r[2] > a - gap && r[1] < y1 && r[3] > y0;
+            let node = |v: usize| {
+                let (c, s) = (placed.centers[v], nodes[v].size());
+                !within(nodes[v].cluster(), i) && hits([c[0] - s[0] / 2.0, c[1] - s[1] / 2.0, c[0] + s[0] / 2.0, c[1] + s[1] / 2.0])
+            };
+            let group = |c: usize| c != i && !within(Some(c), i) && !within(Some(i), c) && hits(placed.clusters[c]);
+            let line = |w: &[[f32; 2]]| hits([w[0][0].min(w[1][0]), w[0][1].min(w[1][1]), w[0][0].max(w[1][0]), w[0][1].max(w[1][1])]);
+            !(0..nodes.len()).any(node) && !(0..clusters.len()).any(group) && !placed.paths.iter().any(|p| p.windows(2).any(line))
+        };
+        let Some([a, b]) = sides.into_iter().find(open) else {
+            let [a, b] = sides[0];
+            part(placed, if b <= x0 { x0 } else { x1 }, if b <= x0 { a - b } else { b - a });
+            continue;
+        };
+        let mut at = Some(i);
+        let mut pad = 0.0;
+        while let Some(c) = at {
+            let box_ = &mut placed.clusters[c];
+            *box_ = [box_[0].min(a - pad), box_[1], box_[2].max(b + pad), box_[3]];
+            pad += gap;
+            at = clusters[c].parent;
+        }
+    }
+}
+
+/// Moves everything on the far side of `x` out by `by`: left when it is negative, else right.
+fn part(placed: &mut Placed, x: f32, by: f32) {
+    let moved = |at: &mut f32| {
+        if if by < 0.0 { *at <= x + 0.5 } else { *at >= x - 0.5 } {
+            *at += by;
+        }
+    };
+    let points = placed.centers.iter_mut().chain(placed.paths.iter_mut().flatten()).chain(placed.labels.iter_mut().flatten());
+    points.for_each(|p| moved(&mut p[0]));
+    for b in placed.clusters.iter_mut().filter(|b| **b != [0.0; 4]) {
+        moved(&mut b[0]);
+        moved(&mut b[2]);
+    }
+}
+
+/// Where edges may cross the line `y` between `x0` and `x1`, left to right: each along its layout
+/// path from centre to centre, and as it runs when it meets both its nodes as near as their sides
+/// (`reach` either way of `[start, end]`) let it.
+fn crossings(paths: &[Vec<[f32; 2]>], reach: &[[f32; 2]], y: f32, x0: f32, x1: f32) -> Vec<f32> {
+    let at = |a: [f32; 2], b: [f32; 2]| {
+        let t = (y - a[1]) / (b[1] - a[1]);
+        // Drawn as an S, it stays near each end's line longer than the straight path does.
+        a[0] + (b[0] - a[0]) * t * t * (3.0 - 2.0 * t)
+    };
+    let mut xs = Vec::new();
+    for (path, [start, end]) in paths.iter().zip(reach) {
+        for (k, w) in path.windows(2).enumerate() {
+            let [a, b] = [w[0], w[1]];
+            if (a[1] - y) * (b[1] - y) > 0.0 || (a[1] - b[1]).abs() <= 1e-3 {
+                continue;
+            }
+            let (ra, rb) = (if k == 0 { *start } else { 0.0 }, if k + 2 == path.len() { *end } else { 0.0 });
+            let near = |p: [f32; 2], r: f32, to: f32| [to.clamp(p[0] - r, p[0] + r), p[1]];
+            xs.extend([at(a, b), at(near(a, ra, b[0]), near(b, rb, a[0]))].into_iter().filter(|x| (x0..=x1).contains(x)));
+        }
+    }
     xs.sort_by(f32::total_cmp);
     xs
 }
 
+/// The air between a title and an edge beside it.
+const TITLE_AIR: f32 = 10.0;
+
 /// Where a title `w` wide starts in a box from `x0` to `x1`: at the left inset, or else just past
 /// an edge crossing its band, so no edge runs through it (left of the edges when nothing else fits).
 pub(crate) fn title_x(x0: f32, x1: f32, w: f32, edges: &[f32]) -> f32 {
-    const AIR: f32 = 10.0;
+    free_title_x(x0, x1, w, edges).unwrap_or(x0 + TITLE_INSET[0])
+}
+
+fn free_title_x(x0: f32, x1: f32, w: f32, edges: &[f32]) -> Option<f32> {
     let (lo, hi) = (x0 + TITLE_INSET[0], x1 - TITLE_INSET[0] - w);
-    let free = |x: f32| edges.iter().all(|&e| e < x - AIR || e > x + w + AIR);
-    std::iter::once(lo).chain(edges.iter().map(|&e| e + AIR + 1.0)).chain([hi]).filter(|&x| x >= lo - 0.5 && x <= hi + 0.5).find(|&x| free(x)).unwrap_or(lo)
+    let free = |x: f32| edges.iter().all(|&e| e < x - TITLE_AIR || e > x + w + TITLE_AIR);
+    std::iter::once(lo).chain(edges.iter().map(|&e| e + TITLE_AIR + 1.0)).chain([hi]).filter(|&x| x >= lo - 0.5 && x <= hi + 0.5).find(|&x| free(x))
 }
 
 fn draw_node(c: &mut Canvas, node: &DrawNode, ctr: [f32; 2], paint: &DiagramStyle) {
@@ -379,7 +477,8 @@ fn draw_node(c: &mut Canvas, node: &DrawNode, ctr: [f32; 2], paint: &DiagramStyl
             let (x0, y0, x1, y1) = (ctr[0] - size[0] / 2.0, ctr[1] - size[1] / 2.0, ctr[0] + size[0] / 2.0, ctr[1] + size[1] / 2.0);
             c.shape(rounded_rect(x0, y0, x1, y1, 4.0), fill, border, 1.0);
             let (head_font, mem_font, stereo_font) = class_fonts(paint);
-            let mut y = y0 + 8.0;
+            let bare = stereo.is_none() && fields.is_empty() && methods.is_empty();
+            let mut y = if bare { ctr[1] - name.size[1] / 2.0 } else { y0 + 8.0 };
             if let Some(st) = stereo {
                 c.label(st, [ctr[0], y + st.size[1] / 2.0], stereo_font, paint.muted, Align::Center);
                 y += st.size[1] + 2.0;
@@ -422,7 +521,7 @@ fn draw_node(c: &mut Canvas, node: &DrawNode, ctr: [f32; 2], paint: &DiagramStyl
             let row_font = small(paint);
             let head_h = name.size[1] + ENTITY_PAD[1] * 2.0;
             c.shape(rounded_rect(x0, y0, x1, y1, 4.0), fill, border, 1.0);
-            c.label(name, [ctr[0], y0 + head_h / 2.0], head_font, text_color, Align::Center);
+            c.label(name, [ctr[0], if rows.is_empty() { ctr[1] } else { y0 + head_h / 2.0 }], head_font, text_color, Align::Center);
             let mut y = y0 + head_h;
             let stripe = text_color.alpha(0.035);
             for (r, row) in rows.iter().enumerate() {
@@ -430,7 +529,7 @@ fn draw_node(c: &mut Canvas, node: &DrawNode, ctr: [f32; 2], paint: &DiagramStyl
                 if r % 2 == 1 {
                     c.fill(vec![[x0 + 0.5, y], [x1 - 0.5, y], [x1 - 0.5, y + h], [x0 + 0.5, y + h]], stripe);
                 }
-                c.stroke(vec![[x0, y], [x1, y]], false, if r == 0 { 1.0 } else { 0.5 }, if r == 0 { border } else { border.alpha(0.5) });
+                c.stroke(vec![[x0, y], [x1, y]], false, if r == 0 { 1.0 } else { 0.5 }, if r == 0 { border } else { border.alpha(border.a * 0.6) });
                 let mut x = x0;
                 for (i, (cell, w)) in row.iter().zip(cols).enumerate() {
                     // Keys are muted; comments, last, are muted and may run the rest of the width.
@@ -457,8 +556,8 @@ pub(crate) fn class_box(stereo: Option<&str>, name: &str, fields: &[String], met
     let (head_font, mem_font, stereo_font) = class_fonts(paint);
     let stereo = stereo.map(|s| measure_wrap(&format!("«{s}»"), stereo_font, 240.0));
     let name = measure_wrap(name, head_font, 240.0);
-    let fields: Vec<Measured> = fields.iter().map(|f| measure_wrap(f, mem_font, 240.0)).collect();
-    let methods: Vec<Measured> = methods.iter().map(|m| measure_wrap(m, mem_font, 240.0)).collect();
+    let fields: Vec<Measured> = fields.iter().map(|f| measure_plain(f, mem_font, 240.0)).collect();
+    let methods: Vec<Measured> = methods.iter().map(|m| measure_plain(m, mem_font, 240.0)).collect();
     let mut w = name.size[0].max(stereo.as_ref().map_or(0.0, |s| s.size[0]));
     for m in fields.iter().chain(&methods) {
         w = w.max(m.size[0]);

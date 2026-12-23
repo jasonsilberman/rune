@@ -7,7 +7,7 @@ use rune_core::{Color, TextStyle};
 use super::draw::{Edge, Head, Line};
 use super::route::{Ctx, Route};
 use crate::canvas::parts::{Kind, Part};
-use crate::canvas::{Canvas, Measured, arrowhead, diamond_head, ellipse, lerp, over_color, rounded_rect, smooth, unit};
+use crate::canvas::{Canvas, Measured, arrowhead, diamond_head, ellipse, lerp, rounded_rect, smooth, unit};
 use crate::{DiagramStyle, adapt_stroke};
 
 /// An arrowhead's length past its line's width, about Mermaid's 8 px marker.
@@ -40,11 +40,6 @@ pub(crate) fn inset(h: Head) -> f32 {
 /// An edge label's text: the diagram's text, a little quieter than a node's.
 fn label_ink(paint: &DiagramStyle) -> Color {
     paint.text.alpha(paint.text.a * 0.86)
-}
-
-/// The chip under an edge label: `back` (what it sits on) lifted a shade toward the text.
-fn label_chip(back: Color, paint: &DiagramStyle) -> Color {
-    over_color(paint.text.alpha(0.05), back)
 }
 
 /// The colour and width `e` draws in.
@@ -114,10 +109,10 @@ pub(crate) fn edges(c: &mut Canvas, ctx: &Ctx, edges: &[Edge], labels: &[Option<
                 }
                 connector(c, &runs, [(r.tip_start, r.dir_start), (r.tip_end, r.dir_end)], e, paint);
                 if let (Some(m), Some(at), Some(g)) = (&labels[i], r.label, *gap) {
-                    // Every label sits on a chip a shade off what's behind it, so it reads as the
-                    // edge's tag (and hides a subgraph's border it lands on, as the line does).
+                    // The line stops either side of its label; what else runs behind it, such as a
+                    // subgraph's border, stops with it.
                     let chip = [g[0] + 1.0, g[1] + 1.0, g[2] - 1.0, g[3] - 1.0];
-                    c.fill(rounded_rect(chip[0], chip[1], chip[2], chip[3], 4.0), label_chip(back, paint));
+                    c.fill(rounded_rect(chip[0], chip[1], chip[2], chip[3], 4.0), back);
                     lit_label = Some((c.labels.len(), g, back));
                     c.label(m, at, font, label_ink(paint), Align::Center);
                 }

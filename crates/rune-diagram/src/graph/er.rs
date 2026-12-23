@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use rune_core::Color;
 
 use super::lenient::{Lenient, Reader};
-use crate::canvas::{Measured, Scene, measure_wrap};
+use crate::canvas::{Measured, Scene, measure_plain};
 use crate::chart::{bold, small};
 use crate::layout::draw::{Dir, DrawNode, ENTITY_PAD, Edge, Head, Line, draw_layered, entity_row_h};
 use crate::error::{ParseFail, SourceLine};
@@ -356,11 +356,11 @@ pub(crate) fn draw(d: &ErDiagram, paint: &DiagramStyle, hover: Option<(Hover, Co
         .entities
         .iter()
         .map(|e| {
-            let name = measure_wrap(&e.label, head_font, 220.0);
+            let name = measure_plain(&e.label, head_font, 220.0);
             let rows: Vec<Vec<Measured>> = e
                 .attrs
                 .iter()
-                .map(|a| [&a.ty, &a.name, &a.keys, &a.comment].iter().map(|t| measure_wrap(t, row_font, 180.0)).collect())
+                .map(|a| [&a.ty, &a.name, &a.keys, &a.comment].iter().map(|t| measure_plain(t, row_font, 180.0)).collect())
                 .collect();
             // A column nobody fills takes no room.
             let mut cols = vec![0.0f32; 4];

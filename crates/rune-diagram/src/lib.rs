@@ -115,8 +115,8 @@ use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use std::sync::Arc;
 
-pub use rune_core::color::{srgb_decode, srgb_encode};
 pub use rune_core::{Color, LineCap, Shape, TextStyle};
+use rune_core::color::{srgb_decode, srgb_encode};
 use rune_core::{oklch, oklcha, tok};
 
 pub use canvas::code::{Code, mono_size};
@@ -407,6 +407,19 @@ fn parse_inner(src: &str, max_items: usize) -> Result<Parsed, MermaidError> {
     };
     let (body_title, diagram) = res.map_err(|fail| fail.into_error(kind))?;
     Ok(Parsed { kind: kind.to_owned(), title: body_title.or(fm_title), diagram })
+}
+
+/// `color` as `0xRRGGBBAA` in sRGB, for a renderer across a language boundary.
+pub fn to_rgba(color: Color) -> u32 {
+    let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let [r, g, b] = [color.r, color.g, color.b].map(|v| byte(srgb_encode(v.clamp(0.0, 1.0))));
+    u32::from_be_bytes([r, g, b, byte(color.a)])
+}
+
+/// The colour [`to_rgba`] packed.
+pub fn from_rgba(rgba: u32) -> Color {
+    let [r, g, b, a] = rgba.to_be_bytes().map(|v| f32::from(v) / 255.0);
+    Color { r: srgb_decode(r), g: srgb_decode(g), b: srgb_decode(b), a }
 }
 
 /// `src` laid out in `style`, its labels measured by `text`; with `hover`, each node and edge

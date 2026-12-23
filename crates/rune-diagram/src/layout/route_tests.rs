@@ -203,3 +203,42 @@ fn bypass_edges_glide_along_one_level_lane_without_wobble() {
         }
     }
 }
+
+#[test]
+fn a_lone_arrow_meets_a_diamond_at_its_point() {
+    let paint = DiagramStyle::neutral(true);
+    for src in ["flowchart TD\n  A[A long name to start from] --> B{Ready?}\n  B --> C[Go]\n  B --> D[Wait here a while]", "flowchart LR\n  A[Start] --> B{Ready?}\n  B --> C[Go]\n  B --> D[Wait]"] {
+        let Some(crate::Parsed { diagram: crate::Diagram::Flowchart(f), .. }) = crate::parse(src) else { panic!() };
+        let c = crate::graph::flowchart::draw_canvas(&f, &paint, Some((crate::Hover::Edges, paint.text))).expect("draws");
+        let tip = c.ops.iter().find_map(|op| match op {
+            Op::Fill(p, col) if *col == paint.line && p.len() == 3 => Some(p[0]),
+            _ => None,
+        });
+        let tip = tip.expect("an arrowhead");
+        let nearest = c.regions[1].iter().map(|&p| dist(p, tip)).fold(f32::MAX, f32::min);
+        assert!(nearest < 0.5, "the tip {tip:?} is {nearest} off the diamond's point");
+    }
+}
+
+/// The long "no" edge used to run behind the label its neighbour's line had moved.
+#[test]
+fn edges_keep_clear_of_labels_where_they_end_up() {
+    let paint = DiagramStyle::neutral(true);
+    for src in [
+        "flowchart TD\n  B[Text] --> C{Any word that looks<br/>or sounds like a term?}\n  C -- no --> F[Paste as is]\n  C -- \"capuchin ≈ Cappuccino\" --> D[Score the same audio twice:<br/>as 'capuchin' and as 'Cappuccino']\n  D --> E{Better?}\n  E -- yes --> G[Write]\n  E -- no --> F",
+        "stateDiagram-v2\n  Queued --> Running: claimed\n  Running --> Waiting: asks a question\n  Waiting --> Running: answered\n  Running --> Done: finished\n  Running --> Failed: provider error\n  Failed --> Queued: retry",
+    ] {
+        let s = scene(src, &paint, Some((crate::Hover::Edges, paint.text))).expect("draws");
+        let labels = s.labels.iter().zip(&s.label_keys).filter(|(_, k)| k.1 == Some(crate::Kind::Edge));
+        for (l, (key, _)) in labels {
+            let own = key.split('.').next().unwrap();
+            for p in s.pieces.iter().filter(|p| p.kind == Some(crate::Kind::Edge) && p.key != own) {
+                let hit = p.ops.iter().any(|op| matches!(op, Op::Stroke { points, .. } if points.iter().any(|q| {
+                    let q = [q[0] + p.at[0], q[1] + p.at[1]];
+                    q[0] > l.at[0] && q[0] < l.at[0] + l.size[0] && q[1] > l.at[1] && q[1] < l.at[1] + l.size[1]
+                })));
+                assert!(!hit, "{} runs through {:?}", p.key, l.text);
+            }
+        }
+    }
+}

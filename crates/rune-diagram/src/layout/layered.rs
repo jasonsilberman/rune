@@ -187,6 +187,7 @@ fn place(g: &Graph, sp: &Spacing, held: Option<&Memo>) -> Option<(Placed, Memo)>
         }
     }
     lift_into_clusters(g, &chains, &live, &ends, &pred, &topo, &span, &mut rank);
+    stack_clusters(g, &chains, &live, &ends, &pred, &topo, &span, &mut rank);
     if let Some(m) = held {
         for &v in &topo {
             let floor = rank[v].max(m.rank.get(v).copied().unwrap_or(0));
@@ -303,7 +304,7 @@ fn place(g: &Graph, sp: &Spacing, held: Option<&Memo>) -> Option<(Placed, Memo)>
                 let (aim, pull) = match floor(v) {
                     Some(&at) => (at, HOLD),
                     None if nb.is_empty() => (x[v], 0.1),
-                    None => (nb.iter().map(|&u| x[u]).sum::<f32>() / nb.len() as f32, weight(node) * nb.len() as f32),
+                    None => (median(nb.iter().map(|&u| x[u]).collect()), weight(node) * nb.len() as f32),
                 };
                 want.push(aim);
                 w.push(pull);
@@ -312,6 +313,27 @@ fn place(g: &Graph, sp: &Spacing, held: Option<&Memo>) -> Option<(Placed, Memo)>
             for (&v, p) in layer.iter().zip(placed) {
                 x[v] = p;
             }
+        }
+    }
+
+    // An edge between neighbouring ranks bends once: the point its label sits on lines up with
+    // the end it shares its side of with fewer edges, or the nearer one, instead of halfway
+    // between the two, which bends twice.
+    let reach = |v: usize| if g.across { 0.0 } else { (nodes[v].size[0] / 2.0 - PORT_INSET).max(0.0) };
+    let mut straight = vec![None; nodes.len()];
+    for chain in &edge_chain {
+        let [a, v, b] = chain[..] else { continue };
+        let ends = [(a, nodes[a].succs.len()), (b, nodes[b].preds.len())];
+        let near = |end: usize| x[v].clamp(x[end] - reach(end), x[end] + reach(end));
+        let [from, to] = ends.map(|(end, shared)| (shared, (near(end) - x[v]).abs(), near(end)));
+        let best = if from.0 < to.0 || from.0 == to.0 && from.1 + 0.5 < to.1 { from } else { to };
+        straight[v] = Some(best.2);
+    }
+    for (layer, sep) in layers.iter().zip(&seps) {
+        let want = layer.iter().map(|&v| straight[v].unwrap_or(x[v])).collect::<Vec<f32>>();
+        let pull = layer.iter().map(|&v| if v < n { PINNED } else { 1.0 }).collect::<Vec<f32>>();
+        for (&v, p) in layer.iter().zip(isotonic(&want, &pull, sep)) {
+            x[v] = p;
         }
     }
 
@@ -622,6 +644,91 @@ fn lift_into_clusters(
             }
         }
     }
+}
+
+/// Subgraphs stack in the order their edges run: when edges lead from one into its sibling and
+/// none lead back, the sibling starts past the first one's last rank, so each reads as a layer of
+/// its own instead of the two sitting side by side with their edges doubling back.
+#[allow(clippy::too_many_arguments, reason = "the ranking step's working state")]
+fn stack_clusters(
+    g: &Graph,
+    chains: &[Vec<usize>],
+    live: &[usize],
+    ends: &dyn Fn(usize) -> (usize, usize),
+    pred: &[Vec<usize>],
+    topo: &[usize],
+    span: &dyn Fn(usize) -> usize,
+    rank: &mut [usize],
+) {
+    let count = g.clusters.len();
+    if count < 2 {
+        return;
+    }
+    let chain_of = |v: usize| g.node_cluster[v].map_or(&[][..], |c| chains[c].as_slice());
+    // The sibling subgraphs an edge joins: where its ends' chains part.
+    let joins = |i: usize| {
+        let (a, b) = ends(i);
+        let (ca, cb) = (chain_of(a), chain_of(b));
+        let common = ca.iter().zip(cb).take_while(|(x, y)| x == y).count();
+        ca.get(common).copied().zip(cb.get(common).copied())
+    };
+    let mut next: Vec<Vec<usize>> = vec![Vec::new(); count];
+    for (a, b) in live.iter().filter_map(|&i| joins(i)) {
+        if !next[a].contains(&b) {
+            next[a].push(b);
+        }
+    }
+    let reaches = |from: usize, to: usize| {
+        let (mut seen, mut todo) = (vec![false; count], vec![from]);
+        while let Some(c) = todo.pop() {
+            if c == to {
+                return true;
+            }
+            if !std::mem::replace(&mut seen[c], true) {
+                todo.extend(&next[c]);
+            }
+        }
+        false
+    };
+    let pairs: Vec<(usize, usize)> = (0..count).flat_map(|a| next[a].iter().map(move |&b| (a, b))).filter(|&(a, b)| !reaches(b, a)).collect();
+    // Each pass settles at least one more subgraph along the longest chain of them.
+    for _ in 0..count {
+        let mut last = vec![0usize; count];
+        for v in 0..rank.len() {
+            for &c in chain_of(v) {
+                last[c] = last[c].max(rank[v]);
+            }
+        }
+        let mut moved = false;
+        for &(a, b) in &pairs {
+            for v in (0..rank.len()).filter(|&v| chain_of(v).contains(&b)) {
+                let inner = pred[v].iter().any(|&i| chain_of(ends(i).0).contains(&b));
+                if !inner && rank[v] < last[a] + 2 {
+                    rank[v] = last[a] + 2;
+                    moved = true;
+                }
+            }
+        }
+        if !moved {
+            return;
+        }
+        for &v in topo {
+            for &i in &pred[v] {
+                rank[v] = rank[v].max(rank[ends(i).0] + span(i));
+            }
+        }
+    }
+}
+
+/// How far in from a node's corner an edge may still meet its side.
+const PORT_INSET: f32 = 10.0;
+
+/// The middle of `xs`: a node pulled by three neighbours lines up with the one between, so the
+/// main path through a chart stays straight, where their mean would sit a little off all three.
+fn median(mut xs: Vec<f32>) -> f32 {
+    xs.sort_by(f32::total_cmp);
+    let mid = xs.len() / 2;
+    if xs.len() % 2 == 1 { xs[mid] } else { (xs[mid - 1] + xs[mid]) / 2.0 }
 }
 
 /// How hard a node streaming in holds its place along its rank against its neighbours' pull

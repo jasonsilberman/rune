@@ -76,8 +76,8 @@ pub(crate) fn render(scene: &Scene, paint: &DiagramStyle, framed: bool, text: &d
             if shifted {
                 out.push(' ');
             }
-            out.push_str("scale(");
-            fmt_num(&mut out, scene.scale);
+            // Not rounded as lengths are: over a wide drawing that would push its far edge out.
+            write!(out, "scale({:.5}", scene.scale).expect("writing to a String cannot fail");
             out.push(')');
         }
         out.push('"');

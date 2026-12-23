@@ -7,6 +7,7 @@ pub(crate) mod parts;
 pub(crate) mod shape;
 pub(crate) mod svg;
 
+use rune_core::color::{srgb_decode, srgb_encode};
 use rune_core::{Color, LineCap, Shape, TextStyle};
 
 use crate::{Align, DiagramStyle};
@@ -47,6 +48,15 @@ pub(crate) fn measure_wrap(s: &str, font: TextStyle, max_w: f32) -> Measured {
         return Measured::default();
     }
     let (text, code) = code::split(s);
+    measured(text, code, font, max_w)
+}
+
+/// [`measure_wrap`] with nothing set as code: a table's cells read as one column in one face.
+pub(crate) fn measure_plain(s: &str, font: TextStyle, max_w: f32) -> Measured {
+    if s.is_empty() { Measured::default() } else { measured(s.to_owned(), code::Code::default(), font, max_w) }
+}
+
+fn measured(text: String, code: code::Code, font: TextStyle, max_w: f32) -> Measured {
     let [w, h] = crate::text::size(&text, &code, font, None);
     if w <= max_w {
         return Measured { text, size: [w, h], wrap: false, code };
@@ -76,14 +86,17 @@ pub(crate) fn measure_balanced(s: &str, font: TextStyle) -> Measured {
     m
 }
 
-/// Straight-alpha `top` composited over `bottom` in linear sRGB.
+/// Straight-alpha `top` over `bottom`, blended as a renderer blends them: in sRGB-encoded values.
 pub(crate) fn over_color(top: Color, bottom: Color) -> Color {
     let a = top.a + bottom.a * (1.0 - top.a);
     if a <= 1e-6 {
         return Color::TRANSPARENT;
     }
-    let m = |t: f32, b: f32| (t * top.a + b * bottom.a * (1.0 - top.a)) / a;
-    Color { r: m(top.r, bottom.r), g: m(top.g, bottom.g), b: m(top.b, bottom.b), a }
+    let mix = |t: f32, b: f32| {
+        let (t, b) = (srgb_encode(t.clamp(0.0, 1.0)), srgb_encode(b.clamp(0.0, 1.0)));
+        srgb_decode((t * top.a + b * bottom.a * (1.0 - top.a)) / a)
+    };
+    Color { r: mix(top.r, bottom.r), g: mix(top.g, bottom.g), b: mix(top.b, bottom.b), a }
 }
 
 /// The outline of a group (a subgraph, a block group, a participant box): the nodes' outline,
@@ -395,7 +408,7 @@ pub(crate) fn rounded_rect(x0: f32, y0: f32, x1: f32, y1: f32, r: f32) -> Vec<[f
     if r < 0.5 {
         return vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
     }
-    let steps = 6;
+    let steps = 9;
     let mut pts = Vec::with_capacity(4 * (steps + 1));
     let corners = [([x1 - r, y0 + r], -90.0f32), ([x1 - r, y1 - r], 0.0), ([x0 + r, y1 - r], 90.0), ([x0 + r, y0 + r], 180.0)];
     for (c, start) in corners {
@@ -418,7 +431,7 @@ pub(crate) fn arc(c: [f32; 2], rx: f32, ry: f32, a0: f32, a1: f32, steps: usize)
 }
 
 pub(crate) fn ellipse(c: [f32; 2], rx: f32, ry: f32) -> Vec<[f32; 2]> {
-    let mut pts = arc(c, rx, ry, 0.0, 360.0, 48);
+    let mut pts = arc(c, rx, ry, 0.0, 360.0, 80);
     pts.pop();
     pts
 }

@@ -198,7 +198,7 @@ impl<'a> Ctx<'a> {
         self.slots = vec![[None; 2]; self.ends.len()];
         for group in ends.chunk_by(|p, q| (p.0, p.1) == (q.0, q.1)) {
             let (c, reach) = (self.centers[group[0].0][0], self.fan_reach(group[0].0));
-            for (x, &(_, _, natural, _, i, k)) in spread(group, c, reach).into_iter().zip(group) {
+            for (x, &(_, _, natural, _, i, k)) in spread(group, c, reach, self.port_gap(group[0].0)).into_iter().zip(group) {
                 let moved = (x - natural).abs() > 0.5;
                 if group.len() > 1 || moved {
                     self.slots[i][k] = Some(x);
@@ -208,9 +208,74 @@ impl<'a> Ctx<'a> {
                 }
             }
         }
+        self.straighten(&ends, &mut cached);
         self.cached_flip = flip;
         self.cached = cached;
+        self.settle_labels(flip);
         self
+    }
+
+    /// Notes where each label ends up on its line, for other edges to keep clear of instead of
+    /// where it was planned, and routes them all again when one moved: twice at most, since a
+    /// label seldom moves for another that did.
+    fn settle_labels(&mut self, flip: bool) {
+        for _ in 0..2 {
+            let mut moved = false;
+            for k in 0..self.label_rects.len() {
+                let (i, was) = self.label_rects[k];
+                if i == usize::MAX || self.placed.paths[i].len() < 2 {
+                    continue;
+                }
+                if self.cached[i].is_none() {
+                    self.cached[i] = Some(self.route_anchors(i, flip));
+                }
+                let Some(at) = self.cached[i].as_ref().and_then(|c| c.1) else { continue };
+                let by = [at[0] - (was[0] + was[2]) / 2.0, at[1] - (was[1] + was[3]) / 2.0];
+                if by[0].abs() > 0.5 || by[1].abs() > 0.5 {
+                    self.label_rects[k].1 = [was[0] + by[0], was[1] + by[1], was[2] + by[0], was[3] + by[1]];
+                    moved = true;
+                }
+            }
+            if !moved {
+                return;
+            }
+            self.label_grid = Grid::new_mapped(&self.label_rects, |x| x.1);
+            self.cached.fill_with(|| None);
+        }
+    }
+
+    /// Lines up the two ends of an edge that fanning left a little apart, where the side it moves
+    /// along has the room: a long line a few points off true reads as a mistake.
+    fn straighten(&mut self, ends: &[(usize, i8, f32, f32, usize, usize)], cached: &mut [Option<CachedRoute>]) {
+        let mut sides: HashMap<(usize, i8), Vec<(usize, usize)>> = HashMap::new();
+        let mut at: HashMap<(usize, usize), (usize, i8)> = HashMap::new();
+        for &(v, side, _, _, i, k) in ends {
+            sides.entry((v, side)).or_default().push((i, k));
+            at.insert((i, k), (v, side));
+        }
+        for i in 0..self.slots.len() {
+            let [Some(a), Some(b)] = self.slots[i] else { continue };
+            if (a - b).abs() < 0.5 || (a - b).abs() > 2.0 * PORT_GAP {
+                continue;
+            }
+            let free = |k: usize, x: f32| {
+                let (v, side) = at[&(i, k)];
+                let others = sides[&(v, side)].iter().filter(|&&end| end != (i, k));
+                (x - self.centers[v][0]).abs() <= self.fan_reach(v)
+                    && others.filter_map(|&(j, e)| self.slots[j][e]).all(|o| (o - x).abs() >= PORT_GAP - 0.5)
+            };
+            let pointed = |k: usize| matches!(self.shapes[at[&(i, k)].0], NodeShape::Diamond);
+            let (first, second) = if pointed(1) { ((0, b), (1, a)) } else { ((1, a), (0, b)) };
+            if let Some((k, x)) = [first, second].into_iter().find(|&(k, x)| free(k, x)) {
+                self.slots[i][k] = Some(x);
+                cached[i] = None;
+            }
+        }
+    }
+
+    /// How far apart fanned ends sit on `v`: wider on a diamond, whose sides slope away.
+    fn port_gap(&self, v: usize) -> f32 {
+        if self.shapes[v] == NodeShape::Diamond { (self.size(v)[0] * 0.24).max(PORT_GAP) } else { PORT_GAP }
     }
 
     fn slot(&self, i: usize) -> [Option<f32>; 2] {
@@ -248,9 +313,11 @@ impl<'a> Ctx<'a> {
 
     /// Where a single edge may touch node `v`: within this far of its centre across the rank
     /// axis. In `LR`/`RL` layouts, regular nodes keep single arrows vertically centred on their
-    /// left/right sides instead of sliding into corners; multi-edge sides spread via [`Ctx::fan_reach`].
+    /// left/right sides instead of sliding into corners, and in every layout a diamond is met at
+    /// its point and a circle at its top; multi-edge sides spread via [`Ctx::fan_reach`].
     fn port_reach(&self, v: usize) -> f32 {
-        if self.across && v < self.sizes.len() - self.stops.len() { 0.0 } else { self.shape_reach(v) }
+        let pointed = matches!(self.shapes[v], NodeShape::Diamond | NodeShape::Circle | NodeShape::DoubleCircle);
+        if pointed || self.across && v < self.sizes.len() - self.stops.len() { 0.0 } else { self.shape_reach(v) }
     }
 
     /// How far from its centre fanned ends may spread across `v`: on a flat side, nearly to its corners.
@@ -580,6 +647,7 @@ impl<'a> Ctx<'a> {
         let (r0, r1) = (self.port_reach(from), self.port_reach(to));
         let mut xs: Vec<f32> = path[1..path.len() - 1].iter().map(|p| p[0]).collect();
         xs.extend([c0, c1, c0 - r0, c0 + r0, c1 - r1, c1 + r1]);
+        xs.extend(self.slot(i).into_iter().flatten());
         let mut xa: Vec<f32> = Vec::with_capacity(xs.len().min(16));
         let mut xb: Vec<f32> = Vec::with_capacity(xs.len().min(16));
         for &x in &xs {
@@ -722,21 +790,25 @@ fn curve_with_slopes(anchors: &[[f32; 2]], slopes: &[f32]) -> Vec<[f32; 2]> {
         let (a, b) = (anchors[k], anchors[k + 1]);
         match controls(a, b, slopes[k], slopes[k + 1]) {
             None => out.push(b),
-            Some((c1, c2, steps)) => out.extend((1..=steps).map(|s| bezier(a, c1, c2, b, s as f32 / steps as f32))),
+            // Finer than it is tested, so it stays a curve when a viewer magnifies it.
+            Some((c1, c2, tested)) => {
+                let steps = tested * 2;
+                out.extend((1..=steps).map(|s| bezier(a, c1, c2, b, s as f32 / steps as f32)));
+            }
         }
     }
     out
 }
 
 /// Port offsets for the ends on one side of a node, `(.., port x, other end's x, ..)` sorted by
-/// port: runs closer than [`PORT_GAP`] spread about their middle, ordered by where their edges
+/// port: runs closer than `gap` spread about their middle, ordered by where their edges
 /// come from, then everything is pushed apart left to right and kept within `c ± reach`.
-fn spread(group: &[(usize, i8, f32, f32, usize, usize)], c: f32, reach: f32) -> Vec<f32> {
+fn spread(group: &[(usize, i8, f32, f32, usize, usize)], c: f32, reach: f32, gap: f32) -> Vec<f32> {
     let mut order: Vec<usize> = (0..group.len()).collect();
     let mut runs: Vec<std::ops::Range<usize>> = Vec::new();
     for k in 0..group.len() {
         match runs.last_mut() {
-            Some(r) if group[k].2 - group[k - 1].2 < PORT_GAP => r.end = k + 1,
+            Some(r) if group[k].2 - group[k - 1].2 < gap => r.end = k + 1,
             _ => runs.push(k..k + 1),
         }
     }
@@ -745,11 +817,11 @@ fn spread(group: &[(usize, i8, f32, f32, usize, usize)], c: f32, reach: f32) -> 
         order[r.clone()].sort_by(|&a, &b| group[a].3.total_cmp(&group[b].3).then(group[a].4.cmp(&group[b].4)));
         let mid = group[r.clone()].iter().map(|e| e.2).sum::<f32>() / r.len() as f32;
         for (n, k) in r.clone().enumerate() {
-            xs[k] = mid + (n as f32 - (r.len() - 1) as f32 / 2.0) * PORT_GAP;
+            xs[k] = mid + (n as f32 - (r.len() - 1) as f32 / 2.0) * gap;
         }
     }
     for k in 1..xs.len() {
-        xs[k] = xs[k].max(xs[k - 1] + PORT_GAP);
+        xs[k] = xs[k].max(xs[k - 1] + gap);
     }
     let (lo, hi) = (c - reach, c + reach);
     let span = xs[xs.len() - 1] - xs[0];

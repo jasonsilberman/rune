@@ -1,4 +1,4 @@
-use crate::DiagramStyle;
+use crate::{DiagramStyle, Kind};
 use crate::canvas::{Canvas, Label, Op, measure_balanced};
 
 /// A subgraph with a long title, a link to the subgraph itself and two labelled exits.
@@ -280,4 +280,45 @@ fn chained_subgraphs_sit_one_after_another() {
             }
         }
     }
+}
+
+#[test]
+fn no_edge_runs_through_a_subgraphs_title() {
+    let sources = [
+        "flowchart LR\n  subgraph clients[Clients]\n    mac[Mac app]\n    ios[iPhone app]\n  end\n  subgraph server[The server]\n    edge[Edge sockets]\n    kernel[Kernel]\n    jobs[(Job queue)]\n  end\n  pg[(Postgres)]\n  blobs[(Blob store)]\n  mac -->|views| edge\n  ios -->|views| edge\n  edge --> kernel\n  kernel --> pg\n  kernel --> jobs\n  jobs --> blobs\n  kernel --> blobs",
+        "flowchart TD\n  subgraph cloud[Cloud account in us-east]\n    subgraph vpc[Private network]\n      app[App] --> db[(Primary)]\n    end\n    s3[(Buckets)]\n  end\n  u1[Customers] --> app\n  u2[Partners] --> app\n  u3[Support staff] --> app\n  app --> s3\n  app --> pay[Payments]",
+    ];
+    for src in sources {
+        for width in [360.0, 680.0, 2000.0] {
+            let s = crate::scene(src, &paint_at(false, width), None).expect("draws");
+            for (l, _) in s.labels.iter().zip(&s.label_keys).filter(|(_, k)| k.1 == Some(Kind::Frame)) {
+                let mid = l.at[1] + l.size[1] / 2.0;
+                let crossed = s.pieces.iter().filter(|p| p.kind == Some(Kind::Edge)).any(|p| {
+                    p.ops.iter().any(|op| match op {
+                        Op::Stroke { points, .. } => points.first().zip(points.last()).is_some_and(|(a, b)| {
+                            // Broken around the title, its line ends just above it or starts just below.
+                            [a, b].iter().any(|q| {
+                                let q = [q[0] + p.at[0], q[1] + p.at[1]];
+                                q[0] > l.at[0] - 4.0 && q[0] < l.at[0] + l.size[0] + 4.0 && ((q[1] - mid).abs() - l.size[1] / 2.0 - 4.0).abs() < 1.0
+                            })
+                        }),
+                        Op::Fill(..) => false,
+                    })
+                });
+                assert!(!crossed, "an edge is cut by {:?} at {width}", l.text);
+            }
+        }
+    }
+}
+
+/// `Data` used to sit beside `Services`, its edges doubling back, because the last service
+/// ranked level with the first store.
+#[test]
+fn subgraphs_stack_in_the_order_their_edges_run() {
+    let src = "flowchart TB\n  subgraph services[Services]\n    auth[Auth]\n    orders[Orders]\n    search[Search]\n  end\n  subgraph data[Data]\n    pg[(Postgres)]\n    redis[(Redis)]\n    es[(Index)]\n  end\n  auth --> redis\n  orders --> pg\n  search --> es\n  orders -.->|events| search";
+    let s = crate::scene(src, &paint_at(false, 680.0), None).expect("draws");
+    let frame = |key: &str| s.pieces.iter().find(|p| p.key == key).map(|p| [p.at[1], p.at[1] + p.size[1]]);
+    let frames: Vec<String> = s.pieces.iter().filter(|p| p.kind == Some(Kind::Frame)).map(|p| p.key.clone()).collect();
+    let (Some(services), Some(data)) = (frame("g:services"), frame("g:data")) else { panic!("{frames:?}") };
+    assert!(services[1] < data[0], "Data starts below Services: {services:?} {data:?}");
 }
