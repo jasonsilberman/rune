@@ -20,7 +20,10 @@ pub trait Text {
     /// The size `text` takes in `font`, its `code` monospaced ([`crate::mono_size`]), wrapped to
     /// `max` points when one is given.
     fn size(&self, text: &str, code: &Code, font: TextStyle, max: Option<f32>) -> [f32; 2];
+}
 
+/// Text that also says where its lines break, which [`crate::svg`] writes out.
+pub trait Lines {
     /// Each line's byte range in `text` and its baseline from the top of the box.
     fn lines(&self, text: &str, font: TextStyle, max: Option<f32>) -> Vec<(Range<usize>, f32)>;
 }
@@ -29,7 +32,7 @@ thread_local! {
     static TEXT: RefCell<Option<Rc<dyn Text>>> = const { RefCell::new(None) };
 }
 
-/// Runs `f`, a layout or a drawing, measuring with `text`.
+/// Runs `f`, a layout, measuring with `text`.
 pub(crate) fn measuring<R>(text: Rc<dyn Text>, f: impl FnOnce() -> R) -> R {
     struct Restore(Option<Rc<dyn Text>>);
     impl Drop for Restore {
@@ -50,8 +53,4 @@ fn text() -> Rc<dyn Text> {
 
 pub(crate) fn size(s: &str, code: &Code, font: TextStyle, max: Option<f32>) -> [f32; 2] {
     text().size(s, code, font, max)
-}
-
-pub(crate) fn lines(s: &str, font: TextStyle, max: Option<f32>) -> Vec<(Range<usize>, f32)> {
-    text().lines(s, font, max)
 }

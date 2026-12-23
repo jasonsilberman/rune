@@ -123,7 +123,7 @@ pub use canvas::hover::{Hover, Spot};
 pub use canvas::parts::{Kind, LabelKey, Piece};
 pub use canvas::{CARD_PAD, Label, Scene, TITLE_GAP, title_font};
 pub use layout::steady::Memory;
-pub use text::{Align, Text};
+pub use text::{Align, Lines, Text};
 pub(crate) use sheet::{EdgeStyle, NodeStyle, StyleSheet, adapt_fill, adapt_stroke, oklab_mix, parse_color_spec, parse_edge_style_props, parse_px, parse_style_props};
 use error::SourceLine;
 pub use error::MermaidError;
@@ -428,8 +428,8 @@ pub fn lay_out_growing(src: &str, style: &DiagramStyle, hover: Option<(Hover, Co
 
 /// `scene`, laid out in `style`, as a static, self-contained SVG document: on its card when
 /// `framed`, or the title and drawing alone. No scripts, images, external fonts or `url()`s.
-pub fn svg(scene: &Scene, style: &DiagramStyle, framed: bool, text: Rc<dyn Text>) -> String {
-    text::measuring(text, || canvas::svg::render(scene, style, framed))
+pub fn svg(scene: &Scene, style: &DiagramStyle, framed: bool, text: &dyn Lines) -> String {
+    canvas::svg::render(scene, style, framed, text)
 }
 
 #[cfg(test)]

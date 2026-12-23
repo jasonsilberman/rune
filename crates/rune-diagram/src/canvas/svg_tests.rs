@@ -1,11 +1,11 @@
-use crate::{DiagramStyle, scene, tests::fonts};
+use crate::{DiagramStyle, scene, tests::Fonts};
 
 fn render_svg(src: &str, style: &DiagramStyle) -> Option<String> {
-    scene(src, style, None).map(|s| crate::svg(&s, style, true, fonts()))
+    scene(src, style, None).map(|s| crate::svg(&s, style, true, &Fonts))
 }
 
 fn render_svg_bare(src: &str, style: &DiagramStyle) -> Option<String> {
-    scene(src, style, None).map(|s| crate::svg(&s, style, false, fonts()))
+    scene(src, style, None).map(|s| crate::svg(&s, style, false, &Fonts))
 }
 
 fn parse_viewbox(svg: &str) -> [f32; 4] {

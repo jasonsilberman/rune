@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 use rune::{Color, TextHighlight};
-use crate::measure::fonts;
+use crate::measure::Fonts;
 use crate::{DiagramStyle, Drawing, Hover, MermaidError, Scene, element, scenes};
 
 /// One prepared layout. Its title and labels can be indexed once, then drawn again with
@@ -48,11 +48,11 @@ impl DrawingModel {
     /// Serializes this laid-out diagram as a static, self-contained framed-card SVG document
     /// (surface fill, border, padding, title, fitted scale, paths, and measured `<text>` labels).
     pub fn to_svg(&self) -> String {
-        rune_diagram::svg(&self.scene, &self.style, true, fonts())
+        rune_diagram::svg(&self.scene, &self.style, true, &Fonts)
     }
 
     /// Like [`Self::to_svg`], without the surrounding surface card frame or card padding.
     pub fn to_svg_bare(&self) -> String {
-        rune_diagram::svg(&self.scene, &self.style, false, fonts())
+        rune_diagram::svg(&self.scene, &self.style, false, &Fonts)
     }
 }

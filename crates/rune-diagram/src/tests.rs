@@ -1,7 +1,7 @@
 use super::canvas::{Canvas, Op, dist, smooth};
 use super::*;
 
-struct Fonts;
+pub(crate) struct Fonts;
 
 /// Rune's text, as `rune-mermaid` measures with it.
 pub(crate) fn fonts() -> Rc<dyn Text> {
@@ -13,7 +13,9 @@ impl Text for Fonts {
         let spans: Vec<rune::Span> = code.ranges.iter().map(|r| rune::Span::new(r.start, r.end).mono().size(mono_size(font))).collect();
         rune::text::measure(text, &spans, font, max).into()
     }
+}
 
+impl Lines for Fonts {
     fn lines(&self, text: &str, font: TextStyle, max: Option<f32>) -> Vec<(std::ops::Range<usize>, f32)> {
         rune::text::measure_lines(text, font, max)
     }

@@ -23,7 +23,7 @@ mod scenes;
 use rune::{Color, El};
 
 pub use drawing::{DrawingModel, prepare_drawing, try_prepare_drawing};
-use measure::fonts;
+use measure::Fonts;
 pub use rune_diagram::{DiagramStyle, Hover, MermaidError, Scene, may_draw, supported, supported_with};
 
 /// `src` drawn as a diagram card in `style`, or `None` when it is outside the supported subset.
@@ -86,12 +86,12 @@ impl Drawing {
     /// Serializes this already-laid-out diagram (including its fitted scale, title, paths, and
     /// measured `<text>` labels) as a static, self-contained framed-card SVG document.
     pub fn to_svg(&self) -> String {
-        rune_diagram::svg(&self.scene, &self.style, true, fonts())
+        rune_diagram::svg(&self.scene, &self.style, true, &Fonts)
     }
 
     /// Like [`Self::to_svg`], without the surrounding surface card frame or card padding.
     pub fn to_svg_bare(&self) -> String {
-        rune_diagram::svg(&self.scene, &self.style, false, fonts())
+        rune_diagram::svg(&self.scene, &self.style, false, &Fonts)
     }
 }
 
@@ -120,7 +120,7 @@ pub fn render_svg(src: &str, style: &DiagramStyle) -> Option<String> {
 /// Like [`render_svg`], returning a [`MermaidError`] explaining why `src` produced no diagram.
 pub fn try_render_svg(src: &str, style: &DiagramStyle) -> Result<String, MermaidError> {
     let scene = scenes::built(src, style, None, None).0?;
-    Ok(rune_diagram::svg(&scene, style, true, fonts()))
+    Ok(rune_diagram::svg(&scene, style, true, &Fonts))
 }
 
 /// Like [`render_svg`], emitting only the title and fitted diagram without the card frame or
@@ -133,7 +133,7 @@ pub fn render_svg_bare(src: &str, style: &DiagramStyle) -> Option<String> {
 /// diagram.
 pub fn try_render_svg_bare(src: &str, style: &DiagramStyle) -> Result<String, MermaidError> {
     let scene = scenes::built(src, style, None, None).0?;
-    Ok(rune_diagram::svg(&scene, style, false, fonts()))
+    Ok(rune_diagram::svg(&scene, style, false, &Fonts))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

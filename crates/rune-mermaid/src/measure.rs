@@ -4,9 +4,9 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use rune::{Color, Span, TextStyle};
-use rune_diagram::{Code, Text, mono_size};
+use rune_diagram::{Code, Lines, Text, mono_size};
 
-struct Fonts;
+pub(crate) struct Fonts;
 
 /// Rune's text, as [`rune_diagram`] measures labels with it.
 pub(crate) fn fonts() -> Rc<dyn Text> {
@@ -17,7 +17,9 @@ impl Text for Fonts {
     fn size(&self, text: &str, code: &Code, font: TextStyle, max: Option<f32>) -> [f32; 2] {
         rune::text::measure(text, &spans(code, font, None), font, max).into()
     }
+}
 
+impl Lines for Fonts {
     fn lines(&self, text: &str, font: TextStyle, max: Option<f32>) -> Vec<(Range<usize>, f32)> {
         rune::text::measure_lines(text, font, max)
     }

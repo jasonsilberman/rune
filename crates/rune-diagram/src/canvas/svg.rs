@@ -10,7 +10,7 @@ use crate::Align;
 use rune_core::{Color, LineCap, TextStyle};
 
 use super::{CARD_PAD, Label, Op, Scene, TITLE_GAP};
-use crate::DiagramStyle;
+use crate::{DiagramStyle, Lines};
 
 /// Serializes `scene` styled by `paint` into a self-contained static SVG document.
 ///
@@ -18,7 +18,7 @@ use crate::DiagramStyle;
 /// `DrawingModel::to_svg`), wraps the title and fitted diagram inside the rounded surface card
 /// with padding and border. When false, emits only the title and fitted diagram with a tight
 /// `viewBox`.
-pub(crate) fn render(scene: &Scene, paint: &DiagramStyle, framed: bool) -> String {
+pub(crate) fn render(scene: &Scene, paint: &DiagramStyle, framed: bool, text: &dyn Lines) -> String {
     let title_m = scene.title.as_ref();
     let title_h = title_m.map_or(0.0, |t| t.size[1] + TITLE_GAP);
     let content_w = title_m.map_or(scene.size[0], |t| scene.size[0].max(t.size[0]));
@@ -55,7 +55,7 @@ pub(crate) fn render(scene: &Scene, paint: &DiagramStyle, framed: bool) -> Strin
 
     if let Some(t) = title_m {
         let lbl = Label { at: [(total_w - t.size[0]) * 0.5, pad], ..t.clone() };
-        emit_label(&mut out, "  ", &lbl);
+        emit_label(&mut out, "  ", &lbl, text);
     }
 
     let dx = (total_w - scene.size[0]) * 0.5;
@@ -89,7 +89,7 @@ pub(crate) fn render(scene: &Scene, paint: &DiagramStyle, framed: bool) -> Strin
         emit_op(&mut out, op, ox, oy);
     }
     for l in &scene.labels {
-        emit_label(&mut out, "    ", l);
+        emit_label(&mut out, "    ", l, text);
     }
 
     out.push_str("  </g>\n</svg>\n");
@@ -144,11 +144,11 @@ fn push_points(out: &mut String, points: &[[f32; 2]], closed: bool, ox: f32, oy:
     }
 }
 
-fn emit_label(out: &mut String, indent: &str, l: &Label) {
+fn emit_label(out: &mut String, indent: &str, l: &Label, measure: &dyn Lines) {
     if l.text.is_empty() || l.color.a <= 1e-4 {
         return;
     }
-    let lines = crate::text::lines(&l.text, l.font, l.wrap.then_some(l.size[0] + 2.0));
+    let lines = measure.lines(&l.text, l.font, l.wrap.then_some(l.size[0] + 2.0));
     if lines.is_empty() {
         return;
     }
