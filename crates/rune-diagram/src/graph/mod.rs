@@ -1,6 +1,7 @@
 //! Node-and-edge graph diagrams: flowcharts, state, class, entity-relationship, C4,
-//! requirement and block diagrams, with lenient `{ … }` block recovery.
+//! requirement, block and architecture diagrams, with lenient `{ … }` block recovery.
 
+pub(crate) mod architecture;
 pub(crate) mod block;
 pub(crate) mod c4;
 pub(crate) mod class;

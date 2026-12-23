@@ -212,7 +212,7 @@ Android cross-checks/APK builds (`android.yml`), scheduled/manual macOS test sui
 |---|---|---|
 | **M0–M1** Core, theming, gallery, site | `rune` core, Taffy layout, analytic springs, `rune-kit`, `themes/opencode`, headless `--snap`/`--tree`/`--trace`, `site/` and `www/` | **Built** |
 | **M2** Desktop settings & shells | Native menus, trays, shortcuts, file dialogs, IME bridges, AccessKit, `metal-backend` on macOS | **Built** |
-| **M3** Flagship desktop apps | `rune-kit` app shell, streaming Markdown, 80-language syntax (`rune-highlights`), 17 Mermaid diagrams (`rune-mermaid`), virtualized Tree/Table/DiffView | **Built** |
+| **M3** Flagship desktop apps | `rune-kit` app shell, streaming Markdown, 80-language syntax (`rune-highlights`), 18 Mermaid diagrams (`rune-mermaid`), virtualized Tree/Table/DiffView | **Built** |
 | **M4** Mac overlays & materials | Non-activating `NSPanel` / Wayland `wlr-layer-shell` / Win32 overlays, `NSGlassEffectView` transaction sync, zero-copy video | **Built** |
 | **M5** Web (`wasm32`) | WebGPU + WebGL2 canvas host, DOM a11y mirror, sliding `<textarea>` IME, `CpuFirst`, static `--html` export ([`WEB.md`](WEB.md)) | **Built** |
 | **M6** iOS | `LayerHost` `CAMetalLayer` embedding and precompiled iOS `.metallib` built; `UITextInput` + split-process dev mode **Target** | **In progress** |

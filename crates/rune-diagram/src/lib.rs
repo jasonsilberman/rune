@@ -1,7 +1,7 @@
 //! Native ```` ```mermaid ```` diagrams: flowcharts, sequence, state, class and
 //! entity-relationship diagrams, gantt and pie charts, mindmaps, timelines, user journeys, git
-//! graphs, quadrant and XY charts, sankey, block, requirement and C4 diagrams, parsed and laid out
-//! in Rust into a [`Scene`] of shapes and labels a renderer draws in its own graphics, so they
+//! graphs, quadrant and XY charts, sankey, block, requirement, C4 and architecture diagrams, parsed
+//! and laid out in Rust into a [`Scene`] of shapes and labels a renderer draws in its own graphics, so they
 //! theme with the app and stay crisp at any scale. No JavaScript, web view, network or UI: the
 //! renderer measures the labels ([`Text`]) in the fonts it draws them with.
 //!
@@ -88,10 +88,19 @@
 //! forms and `RelIndex`, with technology, numbered in `C4Dynamic`. Style and layout updates are
 //! read and left out.
 //!
+//! **Architecture diagrams** (`architecture-beta`, `architecture`): `group id(icon)[Title] in parent`,
+//! `service id(icon)[Title] in parent` (or `service id "text"[Title]`), `junction id in parent`,
+//! `a:R <--> L:b` edges between the sides `L`, `R`, `T` and `B` with either arrowhead or none, a
+//! `-[label]-` and `{group}` after an end that stops on its group's border, and `align row` and
+//! `align column`. Services sit on a grid where those sides put them. Icons are drawn here:
+//! Mermaid's `cloud`, `database`, `disk`, `internet` and `server`, and user, phone, desktop, queue,
+//! lock, function, bucket, container, gateway, mail, chart, search and gear under their common
+//! names, also behind an icon pack's prefix (`logos:aws-s3`). Any other name draws an empty square.
+//!
 //! **Leniency.** A statement that doesn't read is skipped and the rest still draws; a shape opener
 //! without its closer (`B[/items split view]`) is a plain rectangle holding the text as written;
 //! blocks left open close at the end. [`render`] returns `None`, so callers can show the source,
-//! only for a diagram type it doesn't know (kanban, packet, architecture, …), when nothing reads,
+//! only for a diagram type it doesn't know (kanban, packet, …), when nothing reads,
 //! or past the size bounds (400 items by default — configurable up to 1,500 via
 //! [`DiagramStyle::max_items`] — and nesting 8 deep).
 //!
@@ -279,6 +288,7 @@ pub(crate) enum Diagram {
     Block(graph::block::BlockDiagram),
     Requirement(graph::requirement::Requirements),
     C4(graph::c4::C4),
+    Architecture(graph::architecture::Architecture),
 }
 
 pub(crate) struct Parsed {
@@ -312,7 +322,7 @@ const KINDS: &[&str] = &[
     "graph", "flowchart", "sequenceDiagram", "stateDiagram", "stateDiagram-v2", "classDiagram", "erDiagram", "gantt", "pie",
     "mindmap", "timeline", "journey", "gitGraph", "gitGraph:", "quadrantChart", "xychart-beta", "xychart", "sankey-beta",
     "sankey", "block-beta", "block", "requirementDiagram", "C4Context", "C4Container", "C4Component", "C4Dynamic",
-    "C4Deployment",
+    "C4Deployment", "architecture-beta", "architecture",
 ];
 
 /// `src`'s front-matter title, and its lines with their line numbers and indents, without
@@ -403,6 +413,7 @@ fn parse_inner(src: &str, max_items: usize) -> Result<Parsed, MermaidError> {
         "C4Context" | "C4Container" | "C4Component" | "C4Dynamic" | "C4Deployment" => {
             graph::c4::parse(kind, &body, max_items).map(|c| (c.title.clone(), Diagram::C4(c)))
         }
+        "architecture-beta" | "architecture" => graph::architecture::parse(header, &body, max_items).map(|a| (a.title.clone(), Diagram::Architecture(a))),
         _ => return Err(MermaidError::UnsupportedDiagram { header: kind.to_owned() }),
     };
     let (body_title, diagram) = res.map_err(|fail| fail.into_error(kind))?;
@@ -470,6 +481,7 @@ pub(crate) fn try_scene(src: &str, paint: &DiagramStyle, hover: Option<(Hover, C
         Diagram::Block(b) => graph::block::draw(b, paint),
         Diagram::Requirement(r) => graph::requirement::draw(r, paint, hover),
         Diagram::C4(c) => graph::c4::draw(c, paint, hover),
+        Diagram::Architecture(a) => graph::architecture::draw(a, paint, hover),
     };
     let Some(s) = drawn else {
         return Err(if layered {
