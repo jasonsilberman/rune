@@ -231,6 +231,7 @@ fn a_chart_that_fits_its_card_keeps_its_direction() {
     };
     assert!(!tall(&canvas(CHAT, &wide)), "LR stays LR with room");
     assert!(tall(&canvas(CHAT, &narrow)), "LR turns down when it can't fit");
+    assert!(!tall(&canvas(CHAT, &narrow.turns(false))), "unless its author's direction is kept");
 }
 
 #[test]

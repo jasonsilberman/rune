@@ -393,6 +393,13 @@ impl MarkdownStyle {
         self.diagram.max_items = limit.clamp(1, MAX_DIAGRAM_ITEMS);
         self
     }
+
+    /// Whether a horizontal flowchart too wide for its column is drawn top-down instead of
+    /// shrinking (`true` by default). `false` keeps the direction its author wrote.
+    pub fn diagram_turns(mut self, on: bool) -> Self {
+        self.diagram.turns = on;
+        self
+    }
     /// What lights up while the pointer is over a flowchart or state diagram node: its edges and
     /// their labels in `color` (the text colour by default; transparent turns it off), and with
     /// `neighbours` its outline and the outlines of the nodes they reach. Pointing at an edge or

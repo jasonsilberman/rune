@@ -172,6 +172,7 @@ pub(crate) struct DiagramPaint {
     pub max_width: f32,
     pub min_scale: f32,
     pub max_items: usize,
+    pub turns: bool,
     pub hover: Color,
     pub hover_neighbours: bool,
 }
@@ -295,6 +296,7 @@ impl MarkdownStyle {
                 max_width: 680.0,
                 min_scale: 0.75,
                 max_items: DEFAULT_DIAGRAM_MAX_ITEMS,
+                turns: true,
                 hover: k.alpha(c.text_base, 0.9),
                 hover_neighbours: false,
             },

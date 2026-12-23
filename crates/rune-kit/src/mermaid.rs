@@ -143,7 +143,7 @@ fn kind(src: &str) -> &'static str {
 
 /// `paint` as `rune_mermaid`'s style.
 fn style(paint: &DiagramPaint) -> DiagramStyle {
-    let mut s = DiagramStyle::neutral(false).min_scale(paint.min_scale).max_items(paint.max_items);
+    let mut s = DiagramStyle::neutral(false).min_scale(paint.min_scale).max_items(paint.max_items).turns(paint.turns);
     s.text = paint.text;
     s.muted = paint.muted;
     s.surface = paint.surface;

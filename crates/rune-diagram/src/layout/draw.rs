@@ -202,7 +202,7 @@ pub(crate) fn layered_canvas(
     // the card is drawn top-down instead, when that comes out narrower.
     // A diagram streaming in that has turned stays turned.
     let stay = super::steady::turned();
-    if (stay || canvas.width() > paint.room() / TURN_BELOW) && matches!(dir, Dir::Right | Dir::Left) {
+    if paint.turns && (stay || canvas.width() > paint.room() / TURN_BELOW) && matches!(dir, Dir::Right | Dir::Left) {
         let down = draw_in(if dir == Dir::Right { Dir::Down } else { Dir::Up }, &parts)?;
         if stay || down.width() < canvas.width() {
             canvas = down;

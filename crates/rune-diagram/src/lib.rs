@@ -147,6 +147,8 @@ pub struct DiagramStyle {
     min_scale: f32,
     /// Set with [`Self::max_items`].
     max_items: usize,
+    /// Set with [`Self::turns`].
+    turns: bool,
 }
 
 impl Hash for DiagramStyle {
@@ -169,6 +171,7 @@ impl Hash for DiagramStyle {
         bits.hash(state);
         self.min_scale.to_bits().hash(state);
         self.max_items.hash(state);
+        self.turns.hash(state);
     }
 }
 
@@ -191,6 +194,7 @@ impl DiagramStyle {
             max_width: 680.0,
             min_scale: 0.75,
             max_items: MAX_ITEMS,
+            turns: true,
         }
     }
 
@@ -225,6 +229,13 @@ impl DiagramStyle {
     /// ```
     pub fn max_items(mut self, limit: usize) -> Self {
         self.max_items = limit.clamp(1, MAX_ITEMS_CEILING);
+        self
+    }
+
+    /// Whether a horizontal flowchart too wide for [`Self::max_width`] is drawn top-down instead
+    /// of shrinking (`true` by default). `false` keeps the direction its author wrote.
+    pub fn turns(mut self, on: bool) -> Self {
+        self.turns = on;
         self
     }
 }

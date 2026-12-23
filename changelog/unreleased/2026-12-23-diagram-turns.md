@@ -1,0 +1,1 @@
+- Added `DiagramStyle::turns(bool)` (rune-diagram, rune-mermaid) and `MarkdownStyle::diagram_turns(bool)` (rune-kit): `false` keeps a horizontal flowchart in the direction its author wrote when it is too wide for its column, shrinking it instead of drawing it top-down. The default still turns.
