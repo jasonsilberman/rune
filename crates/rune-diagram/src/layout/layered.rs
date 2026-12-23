@@ -319,6 +319,22 @@ fn place(g: &Graph, sp: &Spacing, held: Option<&Memo>) -> Option<(Placed, Memo)>
         }
     }
 
+    // What ended up almost level with the nearest thing before it is made level, where its own
+    // neighbours leave it the room.
+    if held.is_none() {
+        for (layer, sep) in layers.iter().zip(&seps) {
+            for (i, &v) in layer.iter().enumerate() {
+                let near = nodes[v].preds.iter().map(|&u| x[u]).min_by(|a, b| (a - x[v]).abs().total_cmp(&(b - x[v]).abs()));
+                let Some(to) = near.filter(|to| (to - x[v]).abs() < NEARLY_LEVEL) else { continue };
+                let after = i == 0 || to - x[layer[i - 1]] >= sep[i - 1] - 0.01;
+                let before = i + 1 == layer.len() || x[layer[i + 1]] - to >= sep[i] - 0.01;
+                if after && before {
+                    x[v] = to;
+                }
+            }
+        }
+    }
+
     // An edge between neighbouring ranks bends once: the point its label sits on lines up with
     // the end it shares its side of with fewer edges, or the nearer one, instead of halfway
     // between the two, which bends twice.
@@ -722,6 +738,9 @@ fn stack_clusters(
         }
     }
 }
+
+/// Closer to level than this reads as a mistake, not a step.
+const NEARLY_LEVEL: f32 = 8.0;
 
 /// How often nodes are pulled toward their neighbours along their ranks.
 const SWEEPS: usize = 32;
