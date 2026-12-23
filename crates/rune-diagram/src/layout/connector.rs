@@ -109,10 +109,11 @@ pub(crate) fn edges(c: &mut Canvas, ctx: &Ctx, edges: &[Edge], labels: &[Option<
                 }
                 connector(c, &runs, [(r.tip_start, r.dir_start), (r.tip_end, r.dir_end)], e, paint);
                 if let (Some(m), Some(at), Some(g)) = (&labels[i], r.label, *gap) {
-                    // The line stops either side of its label; what else runs behind it, such as a
-                    // subgraph's border, stops with it.
-                    let chip = [g[0] + 1.0, g[1] + 1.0, g[2] - 1.0, g[3] - 1.0];
-                    c.fill(rounded_rect(chip[0], chip[1], chip[2], chip[3], 4.0), back);
+                    // The line stops either side of its label. A subgraph's border under it is
+                    // covered; elsewhere nothing is, so what the diagram sits on shows through.
+                    if ctx.on_border(g) {
+                        c.fill(rounded_rect(g[0] + 1.0, g[1] + 1.0, g[2] - 1.0, g[3] - 1.0, 4.0), back);
+                    }
                     lit_label = Some((c.labels.len(), g, back));
                     c.label(m, at, font, label_ink(paint), Align::Center);
                 }

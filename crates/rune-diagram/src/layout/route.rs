@@ -287,6 +287,12 @@ impl<'a> Ctx<'a> {
         if self.across { [p[1], p[0]] } else { p }
     }
 
+    /// Whether the screen rect `r` lies across a subgraph's border.
+    pub(crate) fn on_border(&self, r: [f32; 4]) -> bool {
+        let r = if self.across { [r[1], r[0], r[3], r[2]] } else { r };
+        self.placed.clusters.iter().any(|&c| c != [0.0; 4] && straddles(r, c))
+    }
+
     fn size(&self, v: usize) -> [f32; 2] {
         self.screen(self.sizes[v])
     }
