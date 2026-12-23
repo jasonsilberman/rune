@@ -92,8 +92,9 @@ pub(crate) fn group_border(paint: &crate::DiagramStyle) -> Color {
     paint.node_border.alpha(paint.node_border.a * 0.7)
 }
 
-#[derive(Clone)]
-pub(crate) enum Op {
+/// One stroke or fill, in the order they paint.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Op {
     Fill(Vec<[f32; 2]>, Color),
     Stroke { points: Vec<[f32; 2]>, closed: bool, width: f32, cap: LineCap, color: Color },
 }
@@ -322,10 +323,11 @@ pub struct Scene {
 }
 
 impl Scene {
-    /// About how many bytes the drawing's own operations hold, for a cache's budget.
-    pub fn ops_bytes(&self) -> usize {
+    /// About how many bytes its drawing holds, for a cache's budget.
+    pub fn drawing_bytes(&self) -> usize {
         self.ops
             .iter()
+            .chain(self.pieces.iter().flat_map(|p| &p.ops))
             .map(|op| match op {
                 Op::Fill(points, _) | Op::Stroke { points, .. } => size_of_val(op) + size_of_val(points.as_slice()),
             })

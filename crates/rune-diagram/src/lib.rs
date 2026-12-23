@@ -115,13 +115,14 @@ use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use std::sync::Arc;
 
+pub use rune_core::color::{srgb_decode, srgb_encode};
 pub use rune_core::{Color, LineCap, Shape, TextStyle};
 use rune_core::{oklch, oklcha, tok};
 
 pub use canvas::code::{Code, mono_size};
 pub use canvas::hover::{Hover, Spot};
 pub use canvas::parts::{Kind, LabelKey, Piece};
-pub use canvas::{CARD_PAD, Label, Scene, TITLE_GAP, title_font};
+pub use canvas::{CARD_PAD, Label, Op, Scene, TITLE_GAP, title_font};
 pub use layout::steady::Memory;
 pub use text::{Align, Lines, Text};
 pub(crate) use sheet::{EdgeStyle, NodeStyle, StyleSheet, adapt_fill, adapt_stroke, oklab_mix, parse_color_spec, parse_edge_style_props, parse_px, parse_style_props};
@@ -176,6 +177,9 @@ impl Hash for DiagramStyle {
 }
 
 impl DiagramStyle {
+    /// How much wider than [`Self::room`] the card is.
+    pub const MARGIN: f32 = 2.0 * CARD_PAD + 2.0;
+
     /// Neutral light or dark colours derived from Rune's core tokens.
     pub fn neutral(dark: bool) -> Self {
         let t = tok::theme(dark);
@@ -200,7 +204,7 @@ impl DiagramStyle {
 
     /// The widest a diagram's drawing can be for its card to fit [`Self::max_width`].
     pub fn room(&self) -> f32 {
-        self.max_width - 2.0 * CARD_PAD - 2.0
+        self.max_width - Self::MARGIN
     }
 
     /// Equal exactly where the hash is: a NaN width matches itself, and scales compare by bits.

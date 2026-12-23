@@ -1,8 +1,8 @@
 //! A laid-out [`Scene`] as Rune elements: one per piece, label and hover group, each keyed by
 //! what it is.
 
-use rune::{Align, Color, El, TextHighlight, Transition, canvas, col, el, text};
-use rune_diagram::{CARD_PAD, DiagramStyle, Kind, Label, Piece, Scene, TITLE_GAP};
+use rune::{Align, Color, El, Shape, TextHighlight, Transition, canvas, col, el, text};
+use rune_diagram::{CARD_PAD, DiagramStyle, Kind, Label, Op, Piece, Scene, TITLE_GAP};
 
 use crate::measure::spans;
 
@@ -143,7 +143,13 @@ fn piece(p: &Piece, streaming: bool, scale: f32) -> El {
         None if streaming => Transition::opacity(),
         _ => Transition::none(),
     };
-    canvas(p.shape.clone()).key(p.key.clone()).absolute(0.0, 0.0).offset(p.at[0] * scale, p.at[1] * scale).size(p.size[0] * scale, p.size[1] * scale).transition(enter)
+    // Coordinates stretch with the piece, so a frame or lifeline that grows springs to its new
+    // size instead of jumping.
+    let shape = p.ops.iter().fold(Shape::new(), |s, op| match op {
+        Op::Fill(points, color) => s.fill(points.clone(), *color),
+        Op::Stroke { points, closed, width, cap, color } => s.stroke_with(points.clone(), *closed, *width, *cap, *color),
+    });
+    canvas(shape.view_box(p.size[0], p.size[1])).key(p.key.clone()).absolute(0.0, 0.0).offset(p.at[0] * scale, p.at[1] * scale).size(p.size[0] * scale, p.size[1] * scale).transition(enter)
 }
 
 #[cfg(test)]

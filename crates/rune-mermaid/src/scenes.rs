@@ -202,11 +202,11 @@ fn built_bytes(src: &str, built: &Built) -> usize {
     let scene = built.0.as_ref().map_or(0, |s| {
         std::mem::size_of::<Scene>()
             + s.title.as_ref().map_or(0, |t| t.text.len())
-            + s.pieces.iter().map(|p| std::mem::size_of_val(p) + p.key.len() + shape(&p.shape)).sum::<usize>()
+            + s.pieces.iter().map(|p| std::mem::size_of_val(p) + p.key.len()).sum::<usize>()
             + s.labels.iter().map(|l| std::mem::size_of_val(l) + l.text.len()).sum::<usize>()
             + s.label_keys.iter().map(|k| std::mem::size_of_val(k) + k.0.len()).sum::<usize>()
             + s.hovers.iter().map(|h| std::mem::size_of_val(h) + h.key.len() + shape(&h.lit) + std::mem::size_of_val(h.labels.as_slice())).sum::<usize>()
-            + s.ops_bytes()
+            + s.drawing_bytes()
     });
     std::mem::size_of::<Entry>() + src.len() + scene + built.1.as_ref().map_or(0, |m| m.heap_bytes())
 }

@@ -5,8 +5,6 @@
 
 use std::collections::HashMap;
 
-use rune_core::Shape;
-
 use super::{Canvas, Op};
 use crate::layout::draw::Edge;
 
@@ -119,14 +117,15 @@ impl Canvas {
     }
 }
 
-/// One keyed piece of a finished scene: its own shape, placed at `at` and `size` big, in the
+/// One keyed piece of a finished scene: its own drawing, placed at `at` and `size` big, in the
 /// diagram's finished points.
 pub struct Piece {
     pub key: String,
     pub kind: Option<Kind>,
     pub at: [f32; 2],
     pub size: [f32; 2],
-    pub shape: Shape,
+    /// What it draws, from its own top left.
+    pub ops: Vec<Op>,
 }
 
 /// Each label's key and kind, beside [`crate::Scene::labels`].
@@ -187,14 +186,15 @@ fn piece(ops: &[Op], key: String, kind: Option<Kind>, map: &impl Fn([f32; 2]) ->
         let q = map(p);
         [q[0] - b[0], q[1] - b[1]]
     };
-    let shape = ops.iter().fold(Shape::new(), |s, op| match op {
-        Op::Fill(points, color) => s.fill(points.iter().map(|&p| local(p)).collect::<Vec<_>>(), *color),
-        Op::Stroke { points, closed, width, cap, color } => s.stroke_with(points.iter().map(|&p| local(p)).collect::<Vec<_>>(), *closed, *width, *cap, *color),
-    });
+    let ops = ops
+        .iter()
+        .map(|op| match op {
+            Op::Fill(points, color) => Op::Fill(points.iter().map(|&p| local(p)).collect(), *color),
+            Op::Stroke { points, closed, width, cap, color } => Op::Stroke { points: points.iter().map(|&p| local(p)).collect(), closed: *closed, width: *width, cap: *cap, color: *color },
+        })
+        .collect();
     let size = [(b[2] - b[0]).max(1.0), (b[3] - b[1]).max(1.0)];
-    // Coordinates stretch with the piece, so a frame or lifeline that grows springs to its new
-    // size instead of jumping.
-    Some(Piece { key, kind, at: [b[0], b[1]], size, shape: shape.view_box(size[0], size[1]) })
+    Some(Piece { key, kind, at: [b[0], b[1]], size, ops })
 }
 
 #[cfg(test)]
