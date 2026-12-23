@@ -13,10 +13,11 @@
 //! graphs (`gitGraph` with branches, merges, cherry-picks, tags and commit types), quadrant
 //! charts (`quadrantChart`), XY charts (`xychart-beta` bars and lines, upright or horizontal),
 //! sankey diagrams (`sankey-beta`), block diagrams (`block-beta` with columns, spans, groups and
-//! block arrows), requirement diagrams (`requirementDiagram`) and C4 diagrams (`C4Context`,
-//! `C4Container`, `C4Component`, `C4Dynamic` and `C4Deployment`). Lines that don't read are
-//! skipped and the rest draws; an unknown diagram type, or a source where nothing reads, returns
-//! `None`, and [`crate::Markdown`] falls back to the code block.
+//! block arrows), requirement diagrams (`requirementDiagram`), C4 diagrams (`C4Context`,
+//! `C4Container`, `C4Component`, `C4Dynamic` and `C4Deployment`) and architecture diagrams
+//! (`architecture-beta` with groups, icons and junctions). Lines that don't read are skipped and
+//! the rest draws; an unknown diagram type, or a source where nothing reads, returns `None`, and
+//! [`crate::Markdown`] falls back to the code block.
 
 use rune::El;
 
@@ -137,6 +138,7 @@ fn kind(src: &str) -> &'static str {
         "block" => "Block diagram",
         "requirementDiagram" => "Requirement diagram",
         c if c.starts_with("C4") => "C4 diagram",
+        "architecture" => "Architecture diagram",
         _ => "Diagram",
     }
 }

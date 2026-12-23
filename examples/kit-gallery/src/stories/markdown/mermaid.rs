@@ -355,7 +355,7 @@ pub(crate) fn markdown_mermaid_data(_: &G, k: &Kit, _: &mut Vec<El>) -> El {
     col().w(560.0).child(Markdown::new(DATA).style(style).build(k))
 }
 
-/// A requirement diagram and a C4 container diagram.
+/// A requirement diagram, a C4 container diagram and an architecture diagram.
 const SYSTEMS: &str = r#"```mermaid
 requirementDiagram
     requirement fast_start {
@@ -393,6 +393,21 @@ C4Container
     Rel(ui, sync, "Sends edits")
     Rel(sync, db, "Reads and writes", "SQL")
     Rel(sync, cloud, "Uploads", "HTTPS")
+```
+
+```mermaid
+architecture-beta
+    service phone(mobile)[Phone]
+    group cloud(cloud)[Cloud]
+    service gate(gateway)[Gateway] in cloud
+    group data(database)[Data] in cloud
+    service notes(database)[Notes] in data
+    service files(logos:aws-s3)[Files] in data
+    junction split in cloud
+    phone:R -[HTTPS]-> L:gate
+    gate:R -- L:split
+    split:R --> L:notes
+    split:B --> L:files
 ```
 "#;
 
