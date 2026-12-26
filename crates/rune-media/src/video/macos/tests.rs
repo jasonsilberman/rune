@@ -415,6 +415,32 @@ fn fail_poster_job_resets_busy_records_error_and_wakes_windows() {
     assert_eq!(woke.load(Ordering::SeqCst), 1, "window wake must fire after releasing locks");
 }
 
+#[test]
+fn a_video_opened_by_url_leaves_its_asset_for_the_player() {
+    let fixture = std::fs::canonicalize(concat!(env!("CARGO_MANIFEST_DIR"), "/../rune/tests/fixtures/rgbw.mp4")).unwrap();
+    let url = format!("file://{}", fixture.display());
+    for (v, kept) in [(Player::url(url), true), (Player::file(&fixture), false)] {
+        let (posters, decoded) = {
+            let native = v.shared.native.lock().unwrap();
+            let mut slot = native.posters.lock().unwrap();
+            slot.want = Some((0.0, Attempt(1)));
+            slot.busy = true;
+            (native.posters.clone(), native.decoded.clone())
+        };
+        run_poster_job(PosterJob {
+            posters: posters.clone(),
+            clip: Arc::downgrade(&v.shared),
+            source: v.shared.source.clone(),
+            headers: v.shared.headers.clone(),
+            kind: v.shared.kind,
+            decoded,
+        });
+        let slot = posters.lock().unwrap();
+        assert!(matches!(slot.done, Some((_, Ok((Some(_), _))))), "the poster decoded");
+        assert_eq!(slot.opened.is_some(), kept);
+    }
+}
+
 #[allow(unsafe_code)]
 fn with_solid_cgimage<R>(
     space_name: &objc2_core_foundation::CFString,

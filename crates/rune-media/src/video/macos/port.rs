@@ -2,7 +2,7 @@
 
 #![allow(unsafe_code)]
 
-use super::{Decoded, Native, Objects, Player, asset, park};
+use super::{Decoded, Native, Objects, Opened, Player, asset, park};
 use crate::lock::lock;
 use crate::native_surface::macos::PixelBuffer;
 use crate::native_surface::{ByteFrame, NativeSurface};
@@ -25,8 +25,17 @@ use rune_core::machine::Attempt;
 use rune_core::time::Instant;
 use std::sync::Arc;
 
-fn create_player(source: &MediaSource, headers: &[(String, String)], kind: Kind, decoded: &Decoded, mtm: MainThreadMarker) -> Result<Objects, String> {
-    let asset = asset::player_asset(source, headers, decoded)?;
+fn create_player(
+    source: &MediaSource,
+    headers: &[(String, String)],
+    kind: Kind,
+    (decoded, opened): (&Decoded, Option<Opened>),
+    mtm: MainThreadMarker,
+) -> Result<Objects, String> {
+    let asset = match opened {
+        Some(Opened(asset)) => asset,
+        None => asset::player_asset(source, headers, decoded)?,
+    };
     // SAFETY: `asset` is a live `AVURLAsset` and `mtm` proves we are on the main thread.
     let item = unsafe { AVPlayerItem::playerItemWithAsset(&asset, mtm) };
     let output = (kind == Kind::Video).then(|| {
@@ -127,7 +136,8 @@ impl Port for Av<'_> {
 
     fn make_player(&mut self) -> Result<Instant, String> {
         let shared = self.shared;
-        let objects = create_player(&shared.source, &shared.headers, shared.kind, &self.native.decoded, self.mtm.unwrap())?;
+        let opened = lock(&self.native.posters).opened.clone();
+        let objects = create_player(&shared.source, &shared.headers, shared.kind, (&self.native.decoded, opened), self.mtm.unwrap())?;
         self.native.player = Some(Player::new(objects));
         Ok(rune_core::time::now())
     }

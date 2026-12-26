@@ -22,7 +22,7 @@ use crate::lock::lock;
 use crate::native_surface::{ByteFrame, NativeSurface, Orient};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
-use objc2_av_foundation::{AVAssetImageGenerator, AVPlayer, AVPlayerItem, AVPlayerItemVideoOutput};
+use objc2_av_foundation::{AVAssetImageGenerator, AVPlayer, AVPlayerItem, AVPlayerItemVideoOutput, AVURLAsset};
 use objc2_core_media::CMTime;
 use port::Av;
 use rune_core::machine::{Attempt, Effects};
@@ -71,7 +71,16 @@ pub(super) struct Posters {
     busy: bool,
     /// The asking attempt, and what that decode found.
     pub(super) done: Option<(Attempt, PosterDone)>,
+    /// A network video the poster opened, for its player: opening it again would fetch the
+    /// movie's index a second time before the first picture moves.
+    pub(super) opened: Option<Opened>,
 }
+
+#[derive(Clone)]
+pub(super) struct Opened(pub(super) Retained<AVURLAsset>);
+// SAFETY: `AVURLAsset` may be used from any thread (it is `Sendable` in AVFoundation's Swift API).
+#[allow(unsafe_code)]
+unsafe impl Send for Opened {}
 
 pub(super) struct Player {
     // Some until dropped; `Drop` moves the objects to the main thread.
@@ -345,6 +354,9 @@ fn run_poster_job(job: PosterJob) {
         let result = objc2::rc::autoreleasepool(|_| {
             if opened.is_none() {
                 let (asset, meta) = asset::open(&source, &headers, kind, &decoded)?;
+                if kind == Kind::Video && matches!(source, MediaSource::Url(_)) {
+                    lock(&posters).opened = Some(Opened(asset.clone()));
+                }
                 opened = Some(((kind == Kind::Video).then(|| asset::generator(&asset, Some(POSTER_MAX))), meta));
             }
             let (generator, meta) = opened.as_ref().unwrap();
